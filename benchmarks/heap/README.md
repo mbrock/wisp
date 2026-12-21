@@ -37,6 +37,17 @@ The Xeon result wasn't one slow benchmark. Median paired row/stock ratios ranged
 
 On ARM, the tie conceals opposing effects. Relative to direct columns, rows took 6.4% less time creating closures but 4.2% more time on iterative list division (paired geometric means). Don't transfer an x86 win to every Wisp host. The Wasm run used WASI and eager V8 compilation, not the browser's DOM bindings or a browser startup benchmark.
 
+### Zig's code generator changes the apparent payoff from rows
+
+**The Linux results above used LLVM.** `native` names the target CPU. Zig 0.16.0 reported `stage2_llvm` for `-OReleaseFast` on this host. Forcing `-fllvm` reproduced the `.text` machine code of all four plain builds byte for byte. Forcing `-fno-llvm` selected Zig's own `stage2_x86_64` generator at the same optimization setting.
+
+| Code generator | Stock TAK | Row TAK | Direct columns / stock | Rows / stock [95%] |
+|---|---:|---:|---:|---:|
+| LLVM | 53.68 ms | 48.05 ms | 0.965 | 0.903 [0.882, 0.929] |
+| Zig x86-64 | 929.10 ms | 509.03 ms | 0.727 | 0.560 [0.550, 0.572] |
+
+TAK times are medians. Ratios cover all 14 programs in a [separate six-block sweep](raw/backends.jsonl) with shorter loops. On stock columns, Zig's x86-64 backend took **15.53×** LLVM time [15.30, 15.80]. Rows cut time by 44% there, versus 9.7% under LLVM. The x86-64 binary has 60 direct call sites targeting ten `Heap.row` specializations; the LLVM binary has none. Those are static counts, not a breakdown of runtime. Use the optimizing backend for layout decisions and report the backend alongside the optimization setting. [Reproduce the comparison](REPRODUCE.md#isolate-the-zig-code-generator-on-linux-x86-64).
+
 ### The evidence points to instruction cost before cache misses
 
 In the Xeon `step.attemptOneStep` disassembly I counted 12 conditional moves for stock, 2 for direct columns and 3 for rows. One stock field load looked like this after extracting the index:
