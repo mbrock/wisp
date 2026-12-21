@@ -63,6 +63,8 @@ pub fn build(b: *std.Build) void {
     const layout = b.option(Layout, "layout", "Heap tables: soa, aos, frames (only ktx in rows), flat (specialized SoA)") orelse .soa;
     const rows = b.option([]const Table, "rows", "Also store this table in rows (repeat for more tables)") orelse &.{};
     const heap = heapOptions(b, layout, rows);
+    const bytecode = b.option(bool, "bytecode", "Compile unbounded evaluation to experimental register bytecode") orelse false;
+    heap.addOption(bool, "bytecode", bytecode);
     const semanticProfile = b.option(
         bool,
         "semantic-profile",
@@ -250,7 +252,9 @@ pub fn build(b: *std.Build) void {
     // Use one boot image. The browser ABI exposes writable column pointers.
     const columns = heapOptions(b, .soa, &.{});
     boot.root_module.addOptions("heap_options", columns);
-    wasmLib.root_module.addOptions("heap_options", columns);
+    const wasmOptions = heapOptions(b, .soa, &.{});
+    wasmOptions.addOption(bool, "bytecode", bytecode);
+    wasmLib.root_module.addOptions("heap_options", wasmOptions);
     for ([_]*std.Build.Step.Compile{ exe, benchmark, image, tests, testsPrty, testsArrow }) |artifact|
         artifact.root_module.addOptions("heap_options", heap);
 

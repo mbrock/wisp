@@ -24,7 +24,7 @@ pub const Webs = @import("./jets-web.zig");
 const Wisp = @import("./wisp.zig");
 const Step = @import("./step.zig");
 
-const core_jet_count =
+pub const core_jet_count =
     std.meta.declarations(Ctls).len +
     std.meta.declarations(Funs).len;
 

@@ -25,7 +25,7 @@ EXPECTED = {'router-hit': 'alice', 'router-miss': 'not-found', 'tak': '7',
 
 
 def program(case, engine, count, changes):
-    if engine in ('wisp', 'returns'):
+    if engine not in ('lua', 'qjs'):
         if case.startswith('changes'):
             rows = ' '.join(f'({a} {d})' for a, d in changes)
             code = f"(defvar *changes* '({rows}))\n" + (HERE / 'changes.wisp').read_text()
@@ -77,22 +77,23 @@ print(Array.isArray(result) ? result.join(' ') : result);
 '''
 
 
-def measure():
+def measure(counts=COUNTS):
     changes = [list(map(int, line.split())) for line in (WORK / 'changes.txt').read_text().splitlines()]
     assert len(changes) == 1000
     commands = {}
-    for case, engines in COUNTS.items():
+    for case, engines in counts.items():
         for engine, n in engines.items():
             for count in (1, n + 1):
                 ext = {'lua': 'lua', 'qjs': 'js'}.get(engine, 'wisp')
                 script = WORK / f'{case}-{engine}-{count}.{ext}'
                 script.write_text(program(case, engine, count, changes[:20] if case == 'changes-20' else changes))
-                cmd = [engine] if ext != 'wisp' else [CORE / 'zig-out/control/bin/wisp', 'run']
+                build = engine if engine.startswith('bc-') else 'control'
+                cmd = [engine] if ext != 'wisp' else [CORE / 'zig-out' / build / 'bin/wisp', 'run']
                 commands[case, engine, count] = [*cmd, script]
 
     rng = random.Random(906)
     for block in BLOCKS:
-        for case in rng.sample(list(COUNTS), len(COUNTS)):
+        for case in rng.sample(list(counts), len(counts)):
             keys = [key for key in commands if key[0] == case]
             rng.shuffle(keys)
             for position, key in enumerate(keys):
@@ -102,7 +103,7 @@ def measure():
                 output = subprocess.check_output(cmd)
                 elapsed = perf_counter_ns() - start
                 result = output.decode().strip().lower()
-                if engine in ('wisp', 'returns'):
+                if engine not in ('lua', 'qjs'):
                     result = result.removeprefix('(').removesuffix(')').strip('"')
                 if result != EXPECTED[case]:
                     raise ValueError((key, result))
@@ -110,13 +111,13 @@ def measure():
                                       count=count, ns=elapsed, result=result)), flush=True)
 
 
-def analyze():
-    rows = [json.loads(line) for line in (HERE / 'scripts.jsonl').read_text().splitlines()]
+def analyze(counts=COUNTS, filename='scripts.jsonl'):
+    rows = [json.loads(line) for line in (HERE / filename).read_text().splitlines()]
     t = {(r['block'], r['case'], r['engine'], r['count']): r['ns'] for r in rows}
-    assert len(rows) == len(t) == 2 * len(BLOCKS) * sum(map(len, COUNTS.values()))
+    assert len(rows) == len(t) == 2 * len(BLOCKS) * sum(map(len, counts.values()))
     assert all(r['result'] == EXPECTED[r['case']] and r['ns'] > 0 for r in rows)
     print('case engine single_ms incremental_us [min, max]')
-    for case, engines in COUNTS.items():
+    for case, engines in counts.items():
         for engine, n in engines.items():
             single = [t[b, case, engine, 1] for b in BLOCKS]
             per_job = [(t[b, case, engine, n+1] - single[b]) / n / 1000 for b in BLOCKS]
@@ -125,7 +126,14 @@ def analyze():
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] == ['--measure']:
-        measure()
+    counts = COUNTS
+    filename = 'scripts.jsonl'
+    if '--bytecode' in sys.argv:
+        counts = {case: {'bc-source': sizes['wisp'], 'bc-vm': sizes['wisp'],
+                         'lua': sizes['lua'], 'qjs': sizes['qjs']}
+                  for case, sizes in COUNTS.items()}
+        filename = 'bytecode.jsonl'
+    if '--measure' in sys.argv:
+        measure(counts)
     else:
-        analyze()
+        analyze(counts, filename)

@@ -26,6 +26,9 @@ const Jets = @import("./jets.zig");
 const Tape = @import("./tape.zig");
 const Profile = @import("./profile.zig");
 const Continuation = @import("./continuation.zig");
+const Bytecode = @import("bytecode.zig");
+const options = @import("heap_options");
+const compiled = @hasDecl(options, "bytecode") and options.bytecode;
 
 const Step = @This();
 const Heap = Wisp.Heap;
@@ -37,6 +40,26 @@ const Status = enum { val, exp };
 heap: *Heap,
 run: *Run,
 tmp: std.mem.Allocator,
+machine: if (compiled) ?*Machine else void = if (compiled) null else {},
+
+const Machine = struct {
+    cache: Bytecode.Cache,
+    progress: *u32,
+};
+
+pub const gc_interval = 100_000;
+
+fn enterCompiled(step: *Step, fun: u32, args: []const u32) !bool {
+    const m = step.machine orelse return false;
+    if (wtf) return false;
+    const result = try Bytecode.enter(&m.cache, step, fun, args, m.progress.*) orelse return false;
+    m.progress.* = result.steps;
+    if (comptime Profile.enabled) {
+        Profile.stats.bytecode_entries += 1;
+        Profile.stats.bytecode_exits += @intFromBool(result.exited);
+    }
+    return true;
+}
 
 pub var wtf = false;
 
@@ -119,17 +142,18 @@ pub fn attemptOneStep(step: *Step) !void {
 
 fn findVariable(step: *Step, sym: u32) !void {
     const pkg = try step.heap.get(.sym, .pkg, sym);
-    if (pkg == step.heap.keywordPackage) {
-        step.run.exp = nah;
-        step.run.val = sym;
-        return;
-    }
+    if (pkg == step.heap.keywordPackage) return step.give(.val, sym);
+    const value = try step.lookup(step.run.env, sym) orelse
+        return step.fail(&.{ step.heap.kwd.@"UNBOUND-VARIABLE", sym });
+    step.give(.val, value);
+}
 
+pub fn lookup(step: *Step, env: u32, sym: u32) !?u32 {
     // Explicit lexical binders remain lexical, even when the
     // symbol is declared dynamic or dynamically bound later.
     var frames: u32 = 0;
     var comparisons: u32 = 0;
-    var cur = step.run.env;
+    var cur = env;
     while (cur != nil) {
         if (comptime Profile.enabled) frames += 1;
         const curduo = try step.heap.row(.duo, cur);
@@ -143,7 +167,7 @@ fn findVariable(step: *Step, sym: u32) !void {
                     comparisons,
                     false,
                 );
-                return step.give(.val, v32[i + 1]);
+                return v32[i + 1];
             }
         }
         cur = curduo.cdr;
@@ -152,25 +176,13 @@ fn findVariable(step: *Step, sym: u32) !void {
     if ((try step.heap.get(.sym, .dyn, sym)) != nil) {
         if (try step.findDynamicBinding(sym)) |ktx| {
             Profile.recordLexicalLookup(frames, comparisons, false);
-            step.give(.val, try Continuation.value(step.heap, ktx));
-            return;
+            return try Continuation.value(step.heap, ktx);
         }
     }
 
     Profile.recordLexicalLookup(frames, comparisons, true);
-    switch (try step.heap.get(.sym, .val, sym)) {
-        nah => {
-            const err = [2]u32{
-                step.heap.kwd.@"UNBOUND-VARIABLE",
-                sym,
-            };
-            step.run.err = try step.heap.newv32(&err);
-            return Oof.Err;
-        },
-        else => |x| {
-            step.give(.val, x);
-        },
-    }
+    const value = try step.heap.get(.sym, .val, sym);
+    return if (value == nah) null else value;
 }
 
 pub fn findDynamicBinding(step: *Step, name: u32) !?u32 {
@@ -410,6 +422,7 @@ pub fn call(
         },
 
         .fun => {
+            if (compiled and args == nil and try step.enterCompiled(funptr, &.{})) return;
             Profile.recordCall(.fun);
             const fun = try step.heap.row(.fun, funptr);
             step.run.env = fun.env;
@@ -479,6 +492,7 @@ fn callValues(step: *Step, funptr: u32, args: []u32) !void {
         .jet => try step.operValues(funptr, args),
 
         .fun => {
+            if (compiled and try step.enterCompiled(funptr, args)) return;
             Profile.recordCall(.fun);
             const fun = try step.heap.row(.fun, funptr);
             step.run.env = fun.env;
@@ -854,6 +868,7 @@ fn invokeJet(step: *Step, jet: u32, arg: u32, rev: bool) !void {
 }
 
 fn invokeJetValues(step: *Step, jet: u32, args: []u32) !void {
+    if (compiled and step.machine != null and Bytecode.invalidates(jet)) step.machine.?.cache.reset();
     const def = Jets.jets[Wisp.Imm.from(jet).idx];
     Profile.recordCall(.jet);
     Profile.recordCallArity(args.len);
@@ -1001,6 +1016,10 @@ pub fn evaluateUntilSpecificContinuation(
     limit: u32,
     breakpoint: u32,
 ) !u32 {
+    return evaluateLoop(heap, run, limit, breakpoint, false);
+}
+
+fn evaluateLoop(heap: *Heap, run: *Run, limit: u32, breakpoint: u32, allow_bytecode: bool) !u32 {
     if (run.err != nil) return error.ErrorAlreadyPresent;
 
     var stop = try Continuation.context(heap, breakpoint);
@@ -1018,46 +1037,20 @@ pub fn evaluateUntilSpecificContinuation(
     };
 
     var i: u32 = 0;
+    var machine = Machine{
+        .cache = .{ .arena = std.heap.ArenaAllocator.init(heap.orb) },
+        .progress = &i,
+    };
+    defer if (compiled) machine.cache.arena.deinit();
+    if (compiled and allow_bytecode) step.machine = &machine;
     while (true) {
         if (limit > 0 and i >= limit) break;
 
-        if (!heap.inhibit_gc and (heap.please_tidy or (limit == 0 and i > 0 and @mod(i, 100_000) == 0))) {
-            // var timer = try std.time.Timer.start();
-            // const s0 = heap.bytesize();
-
-            const gc_started = if (comptime Profile.time_gc)
-                Profile.beginGc(heap.cap, heap.bytesize())
-            else
-                0;
-            defer {
-                if (comptime Profile.time_gc) Profile.leaveGc();
-            }
-
-            var gc = try prepareToTidy(&step);
-            try finishTidying(&step, &gc);
-            if (comptime Profile.time_gc) {
-                Profile.finishGc(
-                    heap.cap,
-                    gc_started,
-                    heap.bytesize(),
-                );
-            }
-
-            // const s1 = heap.bytesize();
-            // const nanoseconds = timer.read();
-
-            // if (s0 - s1 > 1_000) {
-            // try std.io.getStdErr().writer().print(
-            //     ";; [gc took {d}ms; {d} KB to {d} KB]\n",
-            //     .{
-            //         @intToFloat(f64, nanoseconds) / 1_000_000,
-            //         s0 / 1024,
-            //         s1 / 1024,
-            //     },
-            // );
-            // }
-
-            heap.please_tidy = false;
+        const periodic = limit == 0 and i >= gc_interval;
+        if (periodic) i = 0;
+        if (!heap.inhibit_gc and (heap.please_tidy or periodic)) {
+            if (compiled) machine.cache.reset();
+            try step.collect(null);
         }
 
         if (run.val != nah and ((run.way == top and run.meta == top) or
@@ -1088,12 +1081,18 @@ pub fn evaluateUntilSpecificContinuation(
 }
 
 pub fn evaluate(heap: *Heap, run: *Run, limit: u32) !u32 {
-    return evaluateUntilSpecificContinuation(
-        heap,
-        run,
-        limit,
-        top,
-    );
+    return evaluateLoop(heap, run, limit, top, limit == 0);
+}
+
+pub fn collect(step: *Step, roots: ?Bytecode.Roots) !void {
+    const h = step.heap;
+    const started = if (comptime Profile.time_gc) Profile.beginGc(h.cap, h.bytesize()) else 0;
+    defer Profile.leaveGc();
+    var gc = try step.prepareToTidy();
+    if (roots) |live| try live.move(&gc);
+    try step.finishTidying(&gc);
+    if (comptime Profile.time_gc) Profile.finishGc(h.cap, started, h.bytesize());
+    h.please_tidy = false;
 }
 
 pub fn prepareToTidy(step: *Step) !Tidy {
@@ -1422,6 +1421,154 @@ test "a suspended call keeps its callee and values but reads live code and remai
         \\                (call k 8))
         \\            (emit 1 2 3) n))))
     );
+}
+
+test "bytecode exit survives code disposal, GC, tape and two source resumes" {
+    var heap = try newTestHeap();
+    defer heap.deinit();
+    const worker = try evalString(&heap,
+        \\(do
+        \\  (defvar *saved* nil)
+        \\  (defun emit (a b c) (list 'old a b c))
+        \\  (defvar *old* #'emit)
+        \\  (defun work (n)
+        \\    (emit (do (set! n (+ n 1)) n)
+        \\          (send-with-default! 'stop 'pause nil)
+        \\          (do (set! n (+ n 1)) n)))
+        \\  #'work)
+    );
+    const handler = try evalString(&heap, "(fn (v k) (do (set! *saved* k) v))");
+    var run = initRun(nil);
+    run.meta = try Continuation.boundary(&heap, run, heap.kwd.PROMPT, try Sexp.read(&heap, "stop"), handler);
+    {
+        var cache = Bytecode.Cache{ .arena = std.heap.ArenaAllocator.init(heap.orb) };
+        defer cache.arena.deinit();
+        var step = Step{ .heap = &heap, .run = &run, .tmp = heap.orb };
+        const result = (try Bytecode.enter(&cache, &step, worker, &.{0}, 0)).?;
+        try std.testing.expect(result.exited);
+    }
+    const pending = try heap.row(.ktx, run.way);
+    try expectEqual(try evalString(&heap, "*old*"), pending.fun);
+    try std.testing.expectEqualSlices(u32, &.{ 1, 1, nil, nil }, try heap.v32slice(pending.acc));
+    try expectEqual(try Sexp.read(&heap, "pause"), try evaluate(&heap, &run, 1000));
+    try Tidy.gc(&heap, &.{});
+    const bytes = try heap.orb.alloc(u8, Tape.byteSize(&heap));
+    defer heap.orb.free(bytes);
+    _ = try Tape.writeToMemory(&heap, bytes);
+    var clone = try Tape.loadFromMemory(std.testing.allocator, std.testing.io, bytes);
+    defer clone.deinit();
+    try expectEvalHeap(&clone, "((old 1 7 2) (patched 1 8 42) new 1 2)",
+        \\(do
+        \\  (defun emit (a b c) 'new)
+        \\  (list (call *saved* 7)
+        \\        (do (set-code! *old* '(list 'patched a b c))
+        \\            (set-head! (ktx-arg *saved*) '(+ n 40))
+        \\            (gc)
+        \\            (call *saved* 8))
+        \\        (emit 1 2 3) (function-call-count #'work) (function-call-count *old*)))
+    );
+}
+
+test "bytecode GC forwards caller slots and exit recipes before a nested stop" {
+    var heap = try newTestHeap();
+    defer heap.deinit();
+    const worker = try evalString(&heap,
+        \\(do
+        \\  (defun test-it (x) (if (head x) (env) nil))
+        \\  (defun work (n)
+        \\    (list (list 'start n)
+        \\          (let ((a (list 'a n))
+        \\                (b (if (test-it (list n)) (do (set! n (+ n 1)) n) 0))
+        \\                (c n))
+        \\            (list a b c))
+        \\          n))
+        \\  #'work)
+    );
+    var run = initRun(nil);
+    var step = Step{ .heap = &heap, .run = &run, .tmp = heap.orb };
+    var cache = Bytecode.Cache{ .arena = std.heap.ArenaAllocator.init(heap.orb) };
+    defer cache.arena.deinit();
+    const era = heap.era;
+    const result = (try Bytecode.enter(&cache, &step, worker, &.{6}, gc_interval - 1)).?;
+    try std.testing.expect(result.exited);
+    try expectEqual(era.flip(), heap.era);
+    const value = try evaluate(&heap, &run, 1000);
+    const text = try Sexp.printAlloc(heap.orb, &heap, value);
+    defer heap.orb.free(text);
+    try expectEqualStrings("((START 6) ((A 6) 7 7) 7)", text);
+}
+
+test "bytecode primitive failure delivers the evaluated operands exactly once" {
+    var heap = try newTestHeap();
+    defer heap.deinit();
+    const worker = try evalString(&heap,
+        \\(do (defun tick (x) (+ x 1))
+        \\    (fn (x) (+ (tick x) (tick 0))))
+    );
+    var run = initRun(nil);
+    var step = Step{ .heap = &heap, .run = &run, .tmp = heap.orb };
+    var cache = Bytecode.Cache{ .arena = std.heap.ArenaAllocator.init(heap.orb) };
+    defer cache.arena.deinit();
+    const result = (try Bytecode.enter(&cache, &step, worker, &.{1073741822}, 0)).?;
+    try std.testing.expect(result.exited);
+    try expectEqual(@as(u32, 1), run.val);
+    const pending = try heap.row(.ktx, run.way);
+    try std.testing.expectEqualSlices(u32, &.{ 1, 1073741823, nil }, try heap.v32slice(pending.acc));
+    try std.testing.expectError(Oof.Err, step.attemptOneStep());
+    const condition = try heap.v32slice(run.err);
+    try expectEqual(heap.kwd.@"BUILTIN-FAILURE", condition[0]);
+    try expectEqual(heap.kwd.@"FIXNUM-OVERFLOW", (try heap.v32slice(condition[2]))[0]);
+    try expectEvalHeap(&heap, "2", "(function-call-count #'tick)");
+}
+
+test "bytecode retains four singleton DO frames per iteration at capture" {
+    var heap = try newTestHeap();
+    defer heap.deinit();
+    const worker = try evalString(&heap,
+        \\(do (defun walk (n)
+        \\      (if (eq? n 0) (get/cc)
+        \\        (let* ((a n) (b a) (c b) (d c)) (walk (- d 1)))))
+        \\    #'walk)
+    );
+    var cache = Bytecode.Cache{ .arena = std.heap.ArenaAllocator.init(heap.orb) };
+    defer cache.arena.deinit();
+    for (0..3) |n| {
+        var run = initRun(nil);
+        var step = Step{ .heap = &heap, .run = &run, .tmp = heap.orb };
+        const result = (try Bytecode.enter(&cache, &step, worker, &.{@intCast(n)}, 0)).?;
+        try std.testing.expect(result.exited);
+        var way = run.way;
+        for (0..4 * n) |_| {
+            const frame = try heap.row(.ktx, way);
+            try expectEqual(heap.kwd.DO, frame.fun);
+            try expectEqual(nil, frame.arg);
+            way = frame.hop;
+        }
+        try expectEqual(top, way);
+    }
+}
+
+test "bytecode invalidation, window overflow and bounded evaluation" {
+    var heap = try newTestHeap();
+    defer heap.deinit();
+    var run = initRun(try Sexp.read(&heap,
+        \\(do (defun inner (x) (+ x 1))
+        \\    (defun outer (x) (inner x))
+        \\    (defun deep (n) (if (eq? n 0) 0 (+ 1 (deep (- n 1)))))
+        \\    (list (outer 10)
+        \\          (do (set-head! (code #'inner) '-) (outer 10))
+        \\          (do (set-code! #'inner '(+ x 3)) (outer 10))
+        \\          (do (set-symbol-function! 'inner (fn (x) (- x 4))) (outer 10))
+        \\          (deep 3000) (function-call-count #'deep)))
+    ));
+    const value = try evaluate(&heap, &run, 0);
+    const text = try Sexp.printAlloc(heap.orb, &heap, value);
+    defer heap.orb.free(text);
+    try expectEqualStrings("(11 9 13 6 3000 3001)", text);
+    run = initRun(try Sexp.read(&heap, "(deep 2)"));
+    try std.testing.expectError(Oof.Err, evaluate(&heap, &run, 4));
+    try expectEqual(heap.kwd.EXHAUSTED, (try heap.v32slice(run.err))[0]);
+    try expectEvalHeap(&heap, "3002", "(function-call-count #'deep)");
 }
 
 test "(list 1 2 3)" {

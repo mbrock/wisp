@@ -240,10 +240,11 @@ Wasm results, and the raw measurements.  The default remains
 
 ** Bytecode experiment
 
-The [[file:BYTECODE.md][register VM proposal]] explores how to run ordinary code without
-allocating a heap frame per expression, while preserving inspectable,
-resumable computations.  The hand-assembled benchmark runs separately;
-the evaluator and tape format are unchanged.
+Run =zig build -Dbytecode -Doptimize=ReleaseFast= in =core= to try the
+[[file:BYTECODE.md][register VM]] in the CLI and Wasm.  It compiles fixed-arity calls during
+unlimited evaluation, then reconstructs ordinary Wisp frames before an
+effect or inspection.  Single steps, finite budgets and the default
+build use the source evaluator.  Both builds use the same tape format.
 
 ** Cross-language sweep
 

@@ -158,6 +158,12 @@ pub fn main(init: std.process.Init) !void {
             .frames = stats.allocations[@intFromEnum(W.Tag.ktx)],
             .captures = stats.continuation_captures,
             .collections = stats.gc_count,
+            .gc_ns = stats.gc_nanoseconds,
+            .entries = stats.bytecode_entries,
+            .exits = stats.bytecode_exits,
+            .plans = stats.bytecode_plans,
+            .compile_ns = stats.bytecode_compile_ns,
+            .peak_capacity = stats.bytecode_peak_capacity,
         } else null,
     }, .{})});
     try stdout.interface.flush();

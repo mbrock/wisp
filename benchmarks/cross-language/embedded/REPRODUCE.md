@@ -44,6 +44,62 @@ gzip -dc benchmarks/heap/raw/boot.core.gz > core/boot.core
 taskset -c 4 python3 -B "$b/measure.py" --measure > "$b/scripts.jsonl"
 ```
 
+## Compare the register VM
+
+Use the same inputs, frozen image, engine versions and `PATH` as above. For analysis only, run the last command. The `--bytecode` option pairs two builds of Wisp with Lua and QuickJS. The script, job counts and expected answers for both Wisp builds are identical. Profiles come from separate executables; `wisp-bench` checks each result before reporting it.
+
+```bash
+for mode in source vm; do
+  flags=()
+  if [ "$mode" = vm ]; then flags=(-Dbytecode); fi
+  (cd core && zig build install bench-build -Dreuse-boot -Doptimize=ReleaseFast \
+    "${flags[@]}" -p zig-out/bc-$mode)
+  taskset -c 4 core/zig-out/bc-$mode/bin/wisp-bench all 1 > "$b/bytecode-$mode.jsonl"
+done
+diff <(jq -c '[.benchmark,.function_calls,.continuation_captures,.continuation_calls]' "$b/bytecode-source.jsonl") \
+     <(jq -c '[.benchmark,.function_calls,.continuation_captures,.continuation_calls]' "$b/bytecode-vm.jsonl")
+taskset -c 4 python3 -B "$b/measure.py" --bytecode --measure > "$b/bytecode.jsonl"
+python3 -B benchmarks/cross-language/embedded/measure.py --bytecode
+```
+
+For the automatic compiler against the hand loop, first generate the files in [the dispatch experiment](#isolate-the-bytecode-loop). In that harness `source_ns` is the clock for evaluating the Wisp form. Relabel it here because this build compiles the form's calls. Run the profiles separately from the timings.
+
+```bash
+cat "$out/heap.zig" > "$out/bc.zig"
+echo 'pub const bytecode = true;' >> "$out/bc.zig"
+for mode in bench profile; do
+  zig build-exe -OReleaseFast -fllvm -lc --dep build_options --dep heap_options \
+    -Mroot=core/bytecode-bench.zig -Mbuild_options="$out/$mode.zig" -Mheap_options="$out/bc.zig" \
+    -femit-bin="$out/vm-$mode"
+done
+{
+  for mode in bench profile; do
+    for i in {1..12}; do
+      for n in 1 16; do
+        taskset -c 4 "$out/vm-$mode" "$out/changes-1000-wisp-1.wisp" "$n"
+      done
+    done
+  done
+} | jq -c '{rows,jobs,vm_ns:.source_ns,kernel_ns,answer,vm_profile:.source_profile}' > "$b/bytecode-dispatch.jsonl"
+```
+
+```bash
+python3 -B - <<'PY'
+import json, statistics as s
+data = list(map(json.loads, open('benchmarks/cross-language/embedded/bytecode-dispatch.jsonl')))
+assert all(r['answer'] == [138639,396895,192,211458] for r in data)
+for n in (1,16):
+    runs = [r for r in data if r['jobs'] == n and not r['vm_profile']]
+    prof = [r for r in data if r['jobs'] == n and r['vm_profile']]
+    assert len(runs) == len(prof) == 12
+    for k in ('vm_ns','kernel_ns'):
+        print(n, k, 'us/job', s.median(r[k] for r in runs)/n/1000)
+    for k in ('gc_ns','compile_ns','collections','entries','exits','frames','peak_capacity'):
+        print(n, k, 'per batch', s.median(r['vm_profile'][k] for r in prof))
+    print('GC share', s.median(r['vm_profile']['gc_ns']/r['vm_ns'] for r in prof))
+PY
+```
+
 ## Check the Wisp evaluator clocks separately
 
 Use the same shell variables and boot image. The second Zig benchmark adds `-lc` to use the same allocator family as the CLI. For the optional C++ comparison, use Clang 23.1 with C++23 and `#embed` support, the zlib headers and read access to nxtui. This directly links its Wisp translation unit, with profiling off. Set `ZLIB_INCLUDE` if needed.

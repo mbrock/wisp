@@ -31,6 +31,11 @@ pub const CallKind = enum {
 
 pub const Stats = struct {
     evaluator_steps: u64 = 0,
+    bytecode_entries: u64 = 0,
+    bytecode_exits: u64 = 0,
+    bytecode_plans: u64 = 0,
+    bytecode_compile_ns: u64 = 0,
+    bytecode_peak_capacity: usize = 0,
 
     jet_calls: u64 = 0,
     function_calls: u64 = 0,
@@ -264,6 +269,15 @@ pub fn writeJson(
             snapshot.lexical_frames,
             snapshot.lexical_comparisons,
             snapshot.lexical_global_fallbacks,
+        },
+    );
+
+    if (snapshot.bytecode_plans != 0) try writer.print(
+        "\"bytecode_entries\":{d},\"bytecode_exits\":{d}," ++
+            "\"bytecode_plans\":{d},\"bytecode_compile_ns\":{d},\"bytecode_peak_capacity\":{d},",
+        .{
+            snapshot.bytecode_entries,    snapshot.bytecode_exits,         snapshot.bytecode_plans,
+            snapshot.bytecode_compile_ns, snapshot.bytecode_peak_capacity,
         },
     );
 

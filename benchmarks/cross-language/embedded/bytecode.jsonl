@@ -1,0 +1,480 @@
+{"block": 0, "position": 0, "case": "router-hit", "engine": "bc-source", "count": 1, "ns": 7176623, "result": "alice"}
+{"block": 0, "position": 1, "case": "router-hit", "engine": "qjs", "count": 50001, "ns": 54783736, "result": "alice"}
+{"block": 0, "position": 2, "case": "router-hit", "engine": "bc-source", "count": 601, "ns": 66554198, "result": "alice"}
+{"block": 0, "position": 3, "case": "router-hit", "engine": "lua", "count": 150001, "ns": 94396767, "result": "alice"}
+{"block": 0, "position": 4, "case": "router-hit", "engine": "qjs", "count": 1, "ns": 1634050, "result": "alice"}
+{"block": 0, "position": 5, "case": "router-hit", "engine": "bc-vm", "count": 601, "ns": 26347218, "result": "alice"}
+{"block": 0, "position": 6, "case": "router-hit", "engine": "bc-vm", "count": 1, "ns": 4946627, "result": "alice"}
+{"block": 0, "position": 7, "case": "router-hit", "engine": "lua", "count": 1, "ns": 1167864, "result": "alice"}
+{"block": 0, "position": 0, "case": "changes-20", "engine": "lua", "count": 100001, "ns": 65036936, "result": "1044 307 4 360"}
+{"block": 0, "position": 1, "case": "changes-20", "engine": "bc-vm", "count": 801, "ns": 7918772, "result": "1044 307 4 360"}
+{"block": 0, "position": 2, "case": "changes-20", "engine": "qjs", "count": 1, "ns": 1500437, "result": "1044 307 4 360"}
+{"block": 0, "position": 3, "case": "changes-20", "engine": "lua", "count": 1, "ns": 989067, "result": "1044 307 4 360"}
+{"block": 0, "position": 4, "case": "changes-20", "engine": "bc-source", "count": 1, "ns": 3200398, "result": "1044 307 4 360"}
+{"block": 0, "position": 5, "case": "changes-20", "engine": "bc-source", "count": 801, "ns": 55483255, "result": "1044 307 4 360"}
+{"block": 0, "position": 6, "case": "changes-20", "engine": "qjs", "count": 20001, "ns": 51977564, "result": "1044 307 4 360"}
+{"block": 0, "position": 7, "case": "changes-20", "engine": "bc-vm", "count": 1, "ns": 3352657, "result": "1044 307 4 360"}
+{"block": 0, "position": 0, "case": "changes-1000", "engine": "bc-source", "count": 17, "ns": 85726056, "result": "138639 396895 192 211458"}
+{"block": 0, "position": 1, "case": "changes-1000", "engine": "lua", "count": 1, "ns": 1810260, "result": "138639 396895 192 211458"}
+{"block": 0, "position": 2, "case": "changes-1000", "engine": "bc-source", "count": 1, "ns": 8630164, "result": "138639 396895 192 211458"}
+{"block": 0, "position": 3, "case": "changes-1000", "engine": "bc-vm", "count": 1, "ns": 4330392, "result": "138639 396895 192 211458"}
+{"block": 0, "position": 4, "case": "changes-1000", "engine": "lua", "count": 2001, "ns": 73343330, "result": "138639 396895 192 211458"}
+{"block": 0, "position": 5, "case": "changes-1000", "engine": "qjs", "count": 1, "ns": 2972759, "result": "138639 396895 192 211458"}
+{"block": 0, "position": 6, "case": "changes-1000", "engine": "bc-vm", "count": 17, "ns": 11616609, "result": "138639 396895 192 211458"}
+{"block": 0, "position": 7, "case": "changes-1000", "engine": "qjs", "count": 401, "ns": 38479905, "result": "138639 396895 192 211458"}
+{"block": 0, "position": 0, "case": "router-miss", "engine": "bc-source", "count": 801, "ns": 55943053, "result": "not-found"}
+{"block": 0, "position": 1, "case": "router-miss", "engine": "bc-vm", "count": 1, "ns": 4837013, "result": "not-found"}
+{"block": 0, "position": 2, "case": "router-miss", "engine": "lua", "count": 1, "ns": 1103676, "result": "not-found"}
+{"block": 0, "position": 3, "case": "router-miss", "engine": "qjs", "count": 50001, "ns": 43743814, "result": "not-found"}
+{"block": 0, "position": 4, "case": "router-miss", "engine": "bc-vm", "count": 801, "ns": 36984057, "result": "not-found"}
+{"block": 0, "position": 5, "case": "router-miss", "engine": "lua", "count": 150001, "ns": 66539603, "result": "not-found"}
+{"block": 0, "position": 6, "case": "router-miss", "engine": "qjs", "count": 1, "ns": 1463543, "result": "not-found"}
+{"block": 0, "position": 7, "case": "router-miss", "engine": "bc-source", "count": 1, "ns": 6702434, "result": "not-found"}
+{"block": 0, "position": 0, "case": "tak", "engine": "bc-vm", "count": 1, "ns": 7808905, "result": "7"}
+{"block": 0, "position": 1, "case": "tak", "engine": "bc-source", "count": 1, "ns": 61396055, "result": "7"}
+{"block": 0, "position": 2, "case": "tak", "engine": "qjs", "count": 21, "ns": 47262324, "result": "7"}
+{"block": 0, "position": 3, "case": "tak", "engine": "qjs", "count": 1, "ns": 4511100, "result": "7"}
+{"block": 0, "position": 4, "case": "tak", "engine": "bc-vm", "count": 3, "ns": 21344090, "result": "7"}
+{"block": 0, "position": 5, "case": "tak", "engine": "lua", "count": 61, "ns": 74085798, "result": "7"}
+{"block": 0, "position": 6, "case": "tak", "engine": "lua", "count": 1, "ns": 2306969, "result": "7"}
+{"block": 0, "position": 7, "case": "tak", "engine": "bc-source", "count": 3, "ns": 144916948, "result": "7"}
+{"block": 1, "position": 0, "case": "tak", "engine": "qjs", "count": 21, "ns": 42112238, "result": "7"}
+{"block": 1, "position": 1, "case": "tak", "engine": "qjs", "count": 1, "ns": 3370846, "result": "7"}
+{"block": 1, "position": 2, "case": "tak", "engine": "lua", "count": 61, "ns": 89137250, "result": "7"}
+{"block": 1, "position": 3, "case": "tak", "engine": "bc-source", "count": 3, "ns": 145179982, "result": "7"}
+{"block": 1, "position": 4, "case": "tak", "engine": "bc-source", "count": 1, "ns": 47912821, "result": "7"}
+{"block": 1, "position": 5, "case": "tak", "engine": "lua", "count": 1, "ns": 2397970, "result": "7"}
+{"block": 1, "position": 6, "case": "tak", "engine": "bc-vm", "count": 3, "ns": 19215083, "result": "7"}
+{"block": 1, "position": 7, "case": "tak", "engine": "bc-vm", "count": 1, "ns": 7609030, "result": "7"}
+{"block": 1, "position": 0, "case": "changes-1000", "engine": "bc-source", "count": 1, "ns": 7028419, "result": "138639 396895 192 211458"}
+{"block": 1, "position": 1, "case": "changes-1000", "engine": "lua", "count": 1, "ns": 1569162, "result": "138639 396895 192 211458"}
+{"block": 1, "position": 2, "case": "changes-1000", "engine": "qjs", "count": 401, "ns": 39167124, "result": "138639 396895 192 211458"}
+{"block": 1, "position": 3, "case": "changes-1000", "engine": "lua", "count": 2001, "ns": 55583524, "result": "138639 396895 192 211458"}
+{"block": 1, "position": 4, "case": "changes-1000", "engine": "qjs", "count": 1, "ns": 2758764, "result": "138639 396895 192 211458"}
+{"block": 1, "position": 5, "case": "changes-1000", "engine": "bc-vm", "count": 1, "ns": 3246827, "result": "138639 396895 192 211458"}
+{"block": 1, "position": 6, "case": "changes-1000", "engine": "bc-vm", "count": 17, "ns": 10251848, "result": "138639 396895 192 211458"}
+{"block": 1, "position": 7, "case": "changes-1000", "engine": "bc-source", "count": 17, "ns": 61243610, "result": "138639 396895 192 211458"}
+{"block": 1, "position": 0, "case": "router-hit", "engine": "qjs", "count": 1, "ns": 1528872, "result": "alice"}
+{"block": 1, "position": 1, "case": "router-hit", "engine": "bc-vm", "count": 601, "ns": 24543432, "result": "alice"}
+{"block": 1, "position": 2, "case": "router-hit", "engine": "bc-source", "count": 601, "ns": 73716674, "result": "alice"}
+{"block": 1, "position": 3, "case": "router-hit", "engine": "bc-vm", "count": 1, "ns": 6333708, "result": "alice"}
+{"block": 1, "position": 4, "case": "router-hit", "engine": "bc-source", "count": 1, "ns": 9050258, "result": "alice"}
+{"block": 1, "position": 5, "case": "router-hit", "engine": "lua", "count": 150001, "ns": 117154183, "result": "alice"}
+{"block": 1, "position": 6, "case": "router-hit", "engine": "lua", "count": 1, "ns": 1440947, "result": "alice"}
+{"block": 1, "position": 7, "case": "router-hit", "engine": "qjs", "count": 50001, "ns": 58903175, "result": "alice"}
+{"block": 1, "position": 0, "case": "router-miss", "engine": "qjs", "count": 1, "ns": 1520506, "result": "not-found"}
+{"block": 1, "position": 1, "case": "router-miss", "engine": "bc-vm", "count": 1, "ns": 5393196, "result": "not-found"}
+{"block": 1, "position": 2, "case": "router-miss", "engine": "lua", "count": 1, "ns": 1360715, "result": "not-found"}
+{"block": 1, "position": 3, "case": "router-miss", "engine": "lua", "count": 150001, "ns": 68904738, "result": "not-found"}
+{"block": 1, "position": 4, "case": "router-miss", "engine": "bc-vm", "count": 801, "ns": 27063509, "result": "not-found"}
+{"block": 1, "position": 5, "case": "router-miss", "engine": "qjs", "count": 50001, "ns": 49643687, "result": "not-found"}
+{"block": 1, "position": 6, "case": "router-miss", "engine": "bc-source", "count": 801, "ns": 55799337, "result": "not-found"}
+{"block": 1, "position": 7, "case": "router-miss", "engine": "bc-source", "count": 1, "ns": 6610962, "result": "not-found"}
+{"block": 1, "position": 0, "case": "changes-20", "engine": "bc-vm", "count": 1, "ns": 3209476, "result": "1044 307 4 360"}
+{"block": 1, "position": 1, "case": "changes-20", "engine": "bc-source", "count": 801, "ns": 60109373, "result": "1044 307 4 360"}
+{"block": 1, "position": 2, "case": "changes-20", "engine": "lua", "count": 1, "ns": 1383846, "result": "1044 307 4 360"}
+{"block": 1, "position": 3, "case": "changes-20", "engine": "qjs", "count": 20001, "ns": 43179907, "result": "1044 307 4 360"}
+{"block": 1, "position": 4, "case": "changes-20", "engine": "qjs", "count": 1, "ns": 1544879, "result": "1044 307 4 360"}
+{"block": 1, "position": 5, "case": "changes-20", "engine": "bc-source", "count": 1, "ns": 3508259, "result": "1044 307 4 360"}
+{"block": 1, "position": 6, "case": "changes-20", "engine": "lua", "count": 100001, "ns": 69763464, "result": "1044 307 4 360"}
+{"block": 1, "position": 7, "case": "changes-20", "engine": "bc-vm", "count": 801, "ns": 9513081, "result": "1044 307 4 360"}
+{"block": 2, "position": 0, "case": "tak", "engine": "bc-vm", "count": 1, "ns": 8331831, "result": "7"}
+{"block": 2, "position": 1, "case": "tak", "engine": "bc-source", "count": 3, "ns": 146642820, "result": "7"}
+{"block": 2, "position": 2, "case": "tak", "engine": "bc-source", "count": 1, "ns": 50000151, "result": "7"}
+{"block": 2, "position": 3, "case": "tak", "engine": "bc-vm", "count": 3, "ns": 20008782, "result": "7"}
+{"block": 2, "position": 4, "case": "tak", "engine": "lua", "count": 1, "ns": 2448418, "result": "7"}
+{"block": 2, "position": 5, "case": "tak", "engine": "qjs", "count": 1, "ns": 3239508, "result": "7"}
+{"block": 2, "position": 6, "case": "tak", "engine": "qjs", "count": 21, "ns": 40841397, "result": "7"}
+{"block": 2, "position": 7, "case": "tak", "engine": "lua", "count": 61, "ns": 72816729, "result": "7"}
+{"block": 2, "position": 0, "case": "router-miss", "engine": "bc-vm", "count": 801, "ns": 25880673, "result": "not-found"}
+{"block": 2, "position": 1, "case": "router-miss", "engine": "qjs", "count": 50001, "ns": 43887476, "result": "not-found"}
+{"block": 2, "position": 2, "case": "router-miss", "engine": "bc-source", "count": 801, "ns": 54796790, "result": "not-found"}
+{"block": 2, "position": 3, "case": "router-miss", "engine": "qjs", "count": 1, "ns": 1520913, "result": "not-found"}
+{"block": 2, "position": 4, "case": "router-miss", "engine": "bc-vm", "count": 1, "ns": 4567586, "result": "not-found"}
+{"block": 2, "position": 5, "case": "router-miss", "engine": "lua", "count": 1, "ns": 1079796, "result": "not-found"}
+{"block": 2, "position": 6, "case": "router-miss", "engine": "bc-source", "count": 1, "ns": 6437846, "result": "not-found"}
+{"block": 2, "position": 7, "case": "router-miss", "engine": "lua", "count": 150001, "ns": 66232076, "result": "not-found"}
+{"block": 2, "position": 0, "case": "changes-20", "engine": "qjs", "count": 20001, "ns": 38547746, "result": "1044 307 4 360"}
+{"block": 2, "position": 1, "case": "changes-20", "engine": "lua", "count": 1, "ns": 1129101, "result": "1044 307 4 360"}
+{"block": 2, "position": 2, "case": "changes-20", "engine": "qjs", "count": 1, "ns": 1265879, "result": "1044 307 4 360"}
+{"block": 2, "position": 3, "case": "changes-20", "engine": "bc-source", "count": 1, "ns": 3158882, "result": "1044 307 4 360"}
+{"block": 2, "position": 4, "case": "changes-20", "engine": "bc-source", "count": 801, "ns": 52658866, "result": "1044 307 4 360"}
+{"block": 2, "position": 5, "case": "changes-20", "engine": "lua", "count": 100001, "ns": 61930709, "result": "1044 307 4 360"}
+{"block": 2, "position": 6, "case": "changes-20", "engine": "bc-vm", "count": 801, "ns": 7657336, "result": "1044 307 4 360"}
+{"block": 2, "position": 7, "case": "changes-20", "engine": "bc-vm", "count": 1, "ns": 2500531, "result": "1044 307 4 360"}
+{"block": 2, "position": 0, "case": "router-hit", "engine": "bc-source", "count": 1, "ns": 6687485, "result": "alice"}
+{"block": 2, "position": 1, "case": "router-hit", "engine": "qjs", "count": 1, "ns": 1422449, "result": "alice"}
+{"block": 2, "position": 2, "case": "router-hit", "engine": "lua", "count": 1, "ns": 969301, "result": "alice"}
+{"block": 2, "position": 3, "case": "router-hit", "engine": "bc-vm", "count": 1, "ns": 4540011, "result": "alice"}
+{"block": 2, "position": 4, "case": "router-hit", "engine": "bc-source", "count": 601, "ns": 62715448, "result": "alice"}
+{"block": 2, "position": 5, "case": "router-hit", "engine": "lua", "count": 150001, "ns": 88484588, "result": "alice"}
+{"block": 2, "position": 6, "case": "router-hit", "engine": "qjs", "count": 50001, "ns": 55640565, "result": "alice"}
+{"block": 2, "position": 7, "case": "router-hit", "engine": "bc-vm", "count": 601, "ns": 24660547, "result": "alice"}
+{"block": 2, "position": 0, "case": "changes-1000", "engine": "bc-source", "count": 17, "ns": 57557563, "result": "138639 396895 192 211458"}
+{"block": 2, "position": 1, "case": "changes-1000", "engine": "qjs", "count": 1, "ns": 3028440, "result": "138639 396895 192 211458"}
+{"block": 2, "position": 2, "case": "changes-1000", "engine": "qjs", "count": 401, "ns": 36183994, "result": "138639 396895 192 211458"}
+{"block": 2, "position": 3, "case": "changes-1000", "engine": "lua", "count": 1, "ns": 1503101, "result": "138639 396895 192 211458"}
+{"block": 2, "position": 4, "case": "changes-1000", "engine": "bc-vm", "count": 17, "ns": 9461938, "result": "138639 396895 192 211458"}
+{"block": 2, "position": 5, "case": "changes-1000", "engine": "bc-source", "count": 1, "ns": 6951233, "result": "138639 396895 192 211458"}
+{"block": 2, "position": 6, "case": "changes-1000", "engine": "lua", "count": 2001, "ns": 58157399, "result": "138639 396895 192 211458"}
+{"block": 2, "position": 7, "case": "changes-1000", "engine": "bc-vm", "count": 1, "ns": 3415495, "result": "138639 396895 192 211458"}
+{"block": 3, "position": 0, "case": "changes-1000", "engine": "bc-source", "count": 17, "ns": 57634303, "result": "138639 396895 192 211458"}
+{"block": 3, "position": 1, "case": "changes-1000", "engine": "lua", "count": 2001, "ns": 55105424, "result": "138639 396895 192 211458"}
+{"block": 3, "position": 2, "case": "changes-1000", "engine": "bc-vm", "count": 17, "ns": 9475522, "result": "138639 396895 192 211458"}
+{"block": 3, "position": 3, "case": "changes-1000", "engine": "qjs", "count": 401, "ns": 36060962, "result": "138639 396895 192 211458"}
+{"block": 3, "position": 4, "case": "changes-1000", "engine": "bc-vm", "count": 1, "ns": 3432492, "result": "138639 396895 192 211458"}
+{"block": 3, "position": 5, "case": "changes-1000", "engine": "qjs", "count": 1, "ns": 2605370, "result": "138639 396895 192 211458"}
+{"block": 3, "position": 6, "case": "changes-1000", "engine": "lua", "count": 1, "ns": 1301438, "result": "138639 396895 192 211458"}
+{"block": 3, "position": 7, "case": "changes-1000", "engine": "bc-source", "count": 1, "ns": 6838359, "result": "138639 396895 192 211458"}
+{"block": 3, "position": 0, "case": "changes-20", "engine": "bc-source", "count": 1, "ns": 3102412, "result": "1044 307 4 360"}
+{"block": 3, "position": 1, "case": "changes-20", "engine": "lua", "count": 100001, "ns": 61999830, "result": "1044 307 4 360"}
+{"block": 3, "position": 2, "case": "changes-20", "engine": "qjs", "count": 20001, "ns": 38882526, "result": "1044 307 4 360"}
+{"block": 3, "position": 3, "case": "changes-20", "engine": "qjs", "count": 1, "ns": 1486070, "result": "1044 307 4 360"}
+{"block": 3, "position": 4, "case": "changes-20", "engine": "bc-source", "count": 801, "ns": 53609971, "result": "1044 307 4 360"}
+{"block": 3, "position": 5, "case": "changes-20", "engine": "bc-vm", "count": 801, "ns": 7588700, "result": "1044 307 4 360"}
+{"block": 3, "position": 6, "case": "changes-20", "engine": "bc-vm", "count": 1, "ns": 2440647, "result": "1044 307 4 360"}
+{"block": 3, "position": 7, "case": "changes-20", "engine": "lua", "count": 1, "ns": 1118935, "result": "1044 307 4 360"}
+{"block": 3, "position": 0, "case": "tak", "engine": "lua", "count": 1, "ns": 2096181, "result": "7"}
+{"block": 3, "position": 1, "case": "tak", "engine": "bc-source", "count": 1, "ns": 48469796, "result": "7"}
+{"block": 3, "position": 2, "case": "tak", "engine": "bc-vm", "count": 1, "ns": 9612379, "result": "7"}
+{"block": 3, "position": 3, "case": "tak", "engine": "bc-vm", "count": 3, "ns": 22918963, "result": "7"}
+{"block": 3, "position": 4, "case": "tak", "engine": "lua", "count": 61, "ns": 78298302, "result": "7"}
+{"block": 3, "position": 5, "case": "tak", "engine": "qjs", "count": 21, "ns": 41060965, "result": "7"}
+{"block": 3, "position": 6, "case": "tak", "engine": "bc-source", "count": 3, "ns": 142167559, "result": "7"}
+{"block": 3, "position": 7, "case": "tak", "engine": "qjs", "count": 1, "ns": 3640881, "result": "7"}
+{"block": 3, "position": 0, "case": "router-hit", "engine": "qjs", "count": 50001, "ns": 53500636, "result": "alice"}
+{"block": 3, "position": 1, "case": "router-hit", "engine": "bc-source", "count": 1, "ns": 7001766, "result": "alice"}
+{"block": 3, "position": 2, "case": "router-hit", "engine": "lua", "count": 150001, "ns": 92443703, "result": "alice"}
+{"block": 3, "position": 3, "case": "router-hit", "engine": "qjs", "count": 1, "ns": 1579674, "result": "alice"}
+{"block": 3, "position": 4, "case": "router-hit", "engine": "lua", "count": 1, "ns": 1010402, "result": "alice"}
+{"block": 3, "position": 5, "case": "router-hit", "engine": "bc-vm", "count": 601, "ns": 24881336, "result": "alice"}
+{"block": 3, "position": 6, "case": "router-hit", "engine": "bc-source", "count": 601, "ns": 65437583, "result": "alice"}
+{"block": 3, "position": 7, "case": "router-hit", "engine": "bc-vm", "count": 1, "ns": 4981020, "result": "alice"}
+{"block": 3, "position": 0, "case": "router-miss", "engine": "bc-source", "count": 1, "ns": 6628256, "result": "not-found"}
+{"block": 3, "position": 1, "case": "router-miss", "engine": "lua", "count": 1, "ns": 1185838, "result": "not-found"}
+{"block": 3, "position": 2, "case": "router-miss", "engine": "bc-vm", "count": 801, "ns": 25492150, "result": "not-found"}
+{"block": 3, "position": 3, "case": "router-miss", "engine": "bc-source", "count": 801, "ns": 53760848, "result": "not-found"}
+{"block": 3, "position": 4, "case": "router-miss", "engine": "bc-vm", "count": 1, "ns": 4900917, "result": "not-found"}
+{"block": 3, "position": 5, "case": "router-miss", "engine": "lua", "count": 150001, "ns": 70162281, "result": "not-found"}
+{"block": 3, "position": 6, "case": "router-miss", "engine": "qjs", "count": 50001, "ns": 43440261, "result": "not-found"}
+{"block": 3, "position": 7, "case": "router-miss", "engine": "qjs", "count": 1, "ns": 1689072, "result": "not-found"}
+{"block": 4, "position": 0, "case": "router-hit", "engine": "bc-source", "count": 1, "ns": 7081306, "result": "alice"}
+{"block": 4, "position": 1, "case": "router-hit", "engine": "qjs", "count": 1, "ns": 1480860, "result": "alice"}
+{"block": 4, "position": 2, "case": "router-hit", "engine": "bc-vm", "count": 601, "ns": 24936186, "result": "alice"}
+{"block": 4, "position": 3, "case": "router-hit", "engine": "lua", "count": 150001, "ns": 89491450, "result": "alice"}
+{"block": 4, "position": 4, "case": "router-hit", "engine": "qjs", "count": 50001, "ns": 55565202, "result": "alice"}
+{"block": 4, "position": 5, "case": "router-hit", "engine": "lua", "count": 1, "ns": 1207678, "result": "alice"}
+{"block": 4, "position": 6, "case": "router-hit", "engine": "bc-source", "count": 601, "ns": 63226689, "result": "alice"}
+{"block": 4, "position": 7, "case": "router-hit", "engine": "bc-vm", "count": 1, "ns": 4866405, "result": "alice"}
+{"block": 4, "position": 0, "case": "changes-20", "engine": "bc-source", "count": 801, "ns": 52988043, "result": "1044 307 4 360"}
+{"block": 4, "position": 1, "case": "changes-20", "engine": "bc-vm", "count": 1, "ns": 2612006, "result": "1044 307 4 360"}
+{"block": 4, "position": 2, "case": "changes-20", "engine": "lua", "count": 1, "ns": 1113479, "result": "1044 307 4 360"}
+{"block": 4, "position": 3, "case": "changes-20", "engine": "qjs", "count": 20001, "ns": 38377594, "result": "1044 307 4 360"}
+{"block": 4, "position": 4, "case": "changes-20", "engine": "lua", "count": 100001, "ns": 62113045, "result": "1044 307 4 360"}
+{"block": 4, "position": 5, "case": "changes-20", "engine": "bc-source", "count": 1, "ns": 3323713, "result": "1044 307 4 360"}
+{"block": 4, "position": 6, "case": "changes-20", "engine": "qjs", "count": 1, "ns": 1390330, "result": "1044 307 4 360"}
+{"block": 4, "position": 7, "case": "changes-20", "engine": "bc-vm", "count": 801, "ns": 7436203, "result": "1044 307 4 360"}
+{"block": 4, "position": 0, "case": "tak", "engine": "bc-source", "count": 1, "ns": 49113204, "result": "7"}
+{"block": 4, "position": 1, "case": "tak", "engine": "lua", "count": 1, "ns": 2496997, "result": "7"}
+{"block": 4, "position": 2, "case": "tak", "engine": "bc-source", "count": 3, "ns": 141620156, "result": "7"}
+{"block": 4, "position": 3, "case": "tak", "engine": "bc-vm", "count": 3, "ns": 19359176, "result": "7"}
+{"block": 4, "position": 4, "case": "tak", "engine": "qjs", "count": 1, "ns": 3399444, "result": "7"}
+{"block": 4, "position": 5, "case": "tak", "engine": "lua", "count": 61, "ns": 72656203, "result": "7"}
+{"block": 4, "position": 6, "case": "tak", "engine": "qjs", "count": 21, "ns": 46112148, "result": "7"}
+{"block": 4, "position": 7, "case": "tak", "engine": "bc-vm", "count": 1, "ns": 8948896, "result": "7"}
+{"block": 4, "position": 0, "case": "router-miss", "engine": "bc-source", "count": 1, "ns": 8332412, "result": "not-found"}
+{"block": 4, "position": 1, "case": "router-miss", "engine": "bc-vm", "count": 801, "ns": 26828783, "result": "not-found"}
+{"block": 4, "position": 2, "case": "router-miss", "engine": "lua", "count": 1, "ns": 1214186, "result": "not-found"}
+{"block": 4, "position": 3, "case": "router-miss", "engine": "lua", "count": 150001, "ns": 66851908, "result": "not-found"}
+{"block": 4, "position": 4, "case": "router-miss", "engine": "qjs", "count": 50001, "ns": 47710502, "result": "not-found"}
+{"block": 4, "position": 5, "case": "router-miss", "engine": "qjs", "count": 1, "ns": 1485622, "result": "not-found"}
+{"block": 4, "position": 6, "case": "router-miss", "engine": "bc-vm", "count": 1, "ns": 4786371, "result": "not-found"}
+{"block": 4, "position": 7, "case": "router-miss", "engine": "bc-source", "count": 801, "ns": 53183728, "result": "not-found"}
+{"block": 4, "position": 0, "case": "changes-1000", "engine": "qjs", "count": 1, "ns": 2726837, "result": "138639 396895 192 211458"}
+{"block": 4, "position": 1, "case": "changes-1000", "engine": "bc-vm", "count": 1, "ns": 3206191, "result": "138639 396895 192 211458"}
+{"block": 4, "position": 2, "case": "changes-1000", "engine": "qjs", "count": 401, "ns": 38153961, "result": "138639 396895 192 211458"}
+{"block": 4, "position": 3, "case": "changes-1000", "engine": "lua", "count": 1, "ns": 1528226, "result": "138639 396895 192 211458"}
+{"block": 4, "position": 4, "case": "changes-1000", "engine": "lua", "count": 2001, "ns": 55720467, "result": "138639 396895 192 211458"}
+{"block": 4, "position": 5, "case": "changes-1000", "engine": "bc-source", "count": 1, "ns": 7071395, "result": "138639 396895 192 211458"}
+{"block": 4, "position": 6, "case": "changes-1000", "engine": "bc-source", "count": 17, "ns": 57558390, "result": "138639 396895 192 211458"}
+{"block": 4, "position": 7, "case": "changes-1000", "engine": "bc-vm", "count": 17, "ns": 10019720, "result": "138639 396895 192 211458"}
+{"block": 5, "position": 0, "case": "router-miss", "engine": "lua", "count": 150001, "ns": 65517611, "result": "not-found"}
+{"block": 5, "position": 1, "case": "router-miss", "engine": "bc-source", "count": 1, "ns": 6869119, "result": "not-found"}
+{"block": 5, "position": 2, "case": "router-miss", "engine": "lua", "count": 1, "ns": 1143343, "result": "not-found"}
+{"block": 5, "position": 3, "case": "router-miss", "engine": "qjs", "count": 1, "ns": 1353187, "result": "not-found"}
+{"block": 5, "position": 4, "case": "router-miss", "engine": "bc-vm", "count": 1, "ns": 4663849, "result": "not-found"}
+{"block": 5, "position": 5, "case": "router-miss", "engine": "qjs", "count": 50001, "ns": 42943078, "result": "not-found"}
+{"block": 5, "position": 6, "case": "router-miss", "engine": "bc-vm", "count": 801, "ns": 26457667, "result": "not-found"}
+{"block": 5, "position": 7, "case": "router-miss", "engine": "bc-source", "count": 801, "ns": 54666169, "result": "not-found"}
+{"block": 5, "position": 0, "case": "router-hit", "engine": "bc-source", "count": 1, "ns": 6782177, "result": "alice"}
+{"block": 5, "position": 1, "case": "router-hit", "engine": "lua", "count": 1, "ns": 1147198, "result": "alice"}
+{"block": 5, "position": 2, "case": "router-hit", "engine": "lua", "count": 150001, "ns": 99027474, "result": "alice"}
+{"block": 5, "position": 3, "case": "router-hit", "engine": "qjs", "count": 1, "ns": 1514397, "result": "alice"}
+{"block": 5, "position": 4, "case": "router-hit", "engine": "bc-vm", "count": 601, "ns": 27385290, "result": "alice"}
+{"block": 5, "position": 5, "case": "router-hit", "engine": "bc-source", "count": 601, "ns": 65553896, "result": "alice"}
+{"block": 5, "position": 6, "case": "router-hit", "engine": "bc-vm", "count": 1, "ns": 4892768, "result": "alice"}
+{"block": 5, "position": 7, "case": "router-hit", "engine": "qjs", "count": 50001, "ns": 57256161, "result": "alice"}
+{"block": 5, "position": 0, "case": "changes-20", "engine": "qjs", "count": 20001, "ns": 40437017, "result": "1044 307 4 360"}
+{"block": 5, "position": 1, "case": "changes-20", "engine": "qjs", "count": 1, "ns": 1688787, "result": "1044 307 4 360"}
+{"block": 5, "position": 2, "case": "changes-20", "engine": "bc-source", "count": 801, "ns": 67614131, "result": "1044 307 4 360"}
+{"block": 5, "position": 3, "case": "changes-20", "engine": "lua", "count": 1, "ns": 1374974, "result": "1044 307 4 360"}
+{"block": 5, "position": 4, "case": "changes-20", "engine": "lua", "count": 100001, "ns": 90816251, "result": "1044 307 4 360"}
+{"block": 5, "position": 5, "case": "changes-20", "engine": "bc-vm", "count": 801, "ns": 8207627, "result": "1044 307 4 360"}
+{"block": 5, "position": 6, "case": "changes-20", "engine": "bc-vm", "count": 1, "ns": 2886601, "result": "1044 307 4 360"}
+{"block": 5, "position": 7, "case": "changes-20", "engine": "bc-source", "count": 1, "ns": 3197452, "result": "1044 307 4 360"}
+{"block": 5, "position": 0, "case": "changes-1000", "engine": "lua", "count": 2001, "ns": 60367325, "result": "138639 396895 192 211458"}
+{"block": 5, "position": 1, "case": "changes-1000", "engine": "bc-source", "count": 1, "ns": 7353106, "result": "138639 396895 192 211458"}
+{"block": 5, "position": 2, "case": "changes-1000", "engine": "qjs", "count": 401, "ns": 38855458, "result": "138639 396895 192 211458"}
+{"block": 5, "position": 3, "case": "changes-1000", "engine": "bc-vm", "count": 1, "ns": 3987421, "result": "138639 396895 192 211458"}
+{"block": 5, "position": 4, "case": "changes-1000", "engine": "bc-source", "count": 17, "ns": 66216861, "result": "138639 396895 192 211458"}
+{"block": 5, "position": 5, "case": "changes-1000", "engine": "bc-vm", "count": 17, "ns": 9460373, "result": "138639 396895 192 211458"}
+{"block": 5, "position": 6, "case": "changes-1000", "engine": "lua", "count": 1, "ns": 1481054, "result": "138639 396895 192 211458"}
+{"block": 5, "position": 7, "case": "changes-1000", "engine": "qjs", "count": 1, "ns": 2551632, "result": "138639 396895 192 211458"}
+{"block": 5, "position": 0, "case": "tak", "engine": "qjs", "count": 21, "ns": 42010368, "result": "7"}
+{"block": 5, "position": 1, "case": "tak", "engine": "bc-source", "count": 1, "ns": 48063238, "result": "7"}
+{"block": 5, "position": 2, "case": "tak", "engine": "lua", "count": 1, "ns": 2451221, "result": "7"}
+{"block": 5, "position": 3, "case": "tak", "engine": "bc-vm", "count": 1, "ns": 8046684, "result": "7"}
+{"block": 5, "position": 4, "case": "tak", "engine": "bc-source", "count": 3, "ns": 144676465, "result": "7"}
+{"block": 5, "position": 5, "case": "tak", "engine": "qjs", "count": 1, "ns": 5038604, "result": "7"}
+{"block": 5, "position": 6, "case": "tak", "engine": "lua", "count": 61, "ns": 85074332, "result": "7"}
+{"block": 5, "position": 7, "case": "tak", "engine": "bc-vm", "count": 3, "ns": 24091575, "result": "7"}
+{"block": 6, "position": 0, "case": "router-hit", "engine": "lua", "count": 1, "ns": 1348152, "result": "alice"}
+{"block": 6, "position": 1, "case": "router-hit", "engine": "qjs", "count": 1, "ns": 1656606, "result": "alice"}
+{"block": 6, "position": 2, "case": "router-hit", "engine": "qjs", "count": 50001, "ns": 63590277, "result": "alice"}
+{"block": 6, "position": 3, "case": "router-hit", "engine": "bc-source", "count": 1, "ns": 7098951, "result": "alice"}
+{"block": 6, "position": 4, "case": "router-hit", "engine": "bc-source", "count": 601, "ns": 68476134, "result": "alice"}
+{"block": 6, "position": 5, "case": "router-hit", "engine": "bc-vm", "count": 1, "ns": 5510252, "result": "alice"}
+{"block": 6, "position": 6, "case": "router-hit", "engine": "bc-vm", "count": 601, "ns": 25563059, "result": "alice"}
+{"block": 6, "position": 7, "case": "router-hit", "engine": "lua", "count": 150001, "ns": 89317515, "result": "alice"}
+{"block": 6, "position": 0, "case": "changes-1000", "engine": "qjs", "count": 401, "ns": 36227031, "result": "138639 396895 192 211458"}
+{"block": 6, "position": 1, "case": "changes-1000", "engine": "lua", "count": 2001, "ns": 59013721, "result": "138639 396895 192 211458"}
+{"block": 6, "position": 2, "case": "changes-1000", "engine": "bc-source", "count": 17, "ns": 98495119, "result": "138639 396895 192 211458"}
+{"block": 6, "position": 3, "case": "changes-1000", "engine": "lua", "count": 1, "ns": 2806696, "result": "138639 396895 192 211458"}
+{"block": 6, "position": 4, "case": "changes-1000", "engine": "bc-vm", "count": 17, "ns": 16467910, "result": "138639 396895 192 211458"}
+{"block": 6, "position": 5, "case": "changes-1000", "engine": "qjs", "count": 1, "ns": 5362624, "result": "138639 396895 192 211458"}
+{"block": 6, "position": 6, "case": "changes-1000", "engine": "bc-vm", "count": 1, "ns": 4047134, "result": "138639 396895 192 211458"}
+{"block": 6, "position": 7, "case": "changes-1000", "engine": "bc-source", "count": 1, "ns": 7115157, "result": "138639 396895 192 211458"}
+{"block": 6, "position": 0, "case": "changes-20", "engine": "bc-source", "count": 801, "ns": 62007746, "result": "1044 307 4 360"}
+{"block": 6, "position": 1, "case": "changes-20", "engine": "bc-vm", "count": 1, "ns": 2646831, "result": "1044 307 4 360"}
+{"block": 6, "position": 2, "case": "changes-20", "engine": "qjs", "count": 20001, "ns": 41686939, "result": "1044 307 4 360"}
+{"block": 6, "position": 3, "case": "changes-20", "engine": "bc-source", "count": 1, "ns": 3390284, "result": "1044 307 4 360"}
+{"block": 6, "position": 4, "case": "changes-20", "engine": "bc-vm", "count": 801, "ns": 7541302, "result": "1044 307 4 360"}
+{"block": 6, "position": 5, "case": "changes-20", "engine": "lua", "count": 1, "ns": 1133865, "result": "1044 307 4 360"}
+{"block": 6, "position": 6, "case": "changes-20", "engine": "lua", "count": 100001, "ns": 73118367, "result": "1044 307 4 360"}
+{"block": 6, "position": 7, "case": "changes-20", "engine": "qjs", "count": 1, "ns": 1740377, "result": "1044 307 4 360"}
+{"block": 6, "position": 0, "case": "router-miss", "engine": "bc-source", "count": 801, "ns": 72249823, "result": "not-found"}
+{"block": 6, "position": 1, "case": "router-miss", "engine": "qjs", "count": 50001, "ns": 51177136, "result": "not-found"}
+{"block": 6, "position": 2, "case": "router-miss", "engine": "lua", "count": 150001, "ns": 76077534, "result": "not-found"}
+{"block": 6, "position": 3, "case": "router-miss", "engine": "bc-vm", "count": 801, "ns": 26205432, "result": "not-found"}
+{"block": 6, "position": 4, "case": "router-miss", "engine": "bc-vm", "count": 1, "ns": 4864072, "result": "not-found"}
+{"block": 6, "position": 5, "case": "router-miss", "engine": "qjs", "count": 1, "ns": 1619623, "result": "not-found"}
+{"block": 6, "position": 6, "case": "router-miss", "engine": "bc-source", "count": 1, "ns": 6709013, "result": "not-found"}
+{"block": 6, "position": 7, "case": "router-miss", "engine": "lua", "count": 1, "ns": 1091924, "result": "not-found"}
+{"block": 6, "position": 0, "case": "tak", "engine": "qjs", "count": 21, "ns": 42328410, "result": "7"}
+{"block": 6, "position": 1, "case": "tak", "engine": "bc-vm", "count": 1, "ns": 8041536, "result": "7"}
+{"block": 6, "position": 2, "case": "tak", "engine": "qjs", "count": 1, "ns": 3662052, "result": "7"}
+{"block": 6, "position": 3, "case": "tak", "engine": "bc-source", "count": 3, "ns": 157661082, "result": "7"}
+{"block": 6, "position": 4, "case": "tak", "engine": "bc-vm", "count": 3, "ns": 20302544, "result": "7"}
+{"block": 6, "position": 5, "case": "tak", "engine": "lua", "count": 61, "ns": 82502673, "result": "7"}
+{"block": 6, "position": 6, "case": "tak", "engine": "bc-source", "count": 1, "ns": 53777263, "result": "7"}
+{"block": 6, "position": 7, "case": "tak", "engine": "lua", "count": 1, "ns": 2751912, "result": "7"}
+{"block": 7, "position": 0, "case": "router-miss", "engine": "lua", "count": 1, "ns": 1131293, "result": "not-found"}
+{"block": 7, "position": 1, "case": "router-miss", "engine": "qjs", "count": 50001, "ns": 51014080, "result": "not-found"}
+{"block": 7, "position": 2, "case": "router-miss", "engine": "bc-vm", "count": 801, "ns": 29302092, "result": "not-found"}
+{"block": 7, "position": 3, "case": "router-miss", "engine": "bc-source", "count": 801, "ns": 57051003, "result": "not-found"}
+{"block": 7, "position": 4, "case": "router-miss", "engine": "bc-source", "count": 1, "ns": 10690142, "result": "not-found"}
+{"block": 7, "position": 5, "case": "router-miss", "engine": "lua", "count": 150001, "ns": 84361896, "result": "not-found"}
+{"block": 7, "position": 6, "case": "router-miss", "engine": "bc-vm", "count": 1, "ns": 4883276, "result": "not-found"}
+{"block": 7, "position": 7, "case": "router-miss", "engine": "qjs", "count": 1, "ns": 1540628, "result": "not-found"}
+{"block": 7, "position": 0, "case": "changes-1000", "engine": "qjs", "count": 1, "ns": 2434355, "result": "138639 396895 192 211458"}
+{"block": 7, "position": 1, "case": "changes-1000", "engine": "bc-source", "count": 1, "ns": 10763632, "result": "138639 396895 192 211458"}
+{"block": 7, "position": 2, "case": "changes-1000", "engine": "bc-vm", "count": 1, "ns": 6805583, "result": "138639 396895 192 211458"}
+{"block": 7, "position": 3, "case": "changes-1000", "engine": "qjs", "count": 401, "ns": 72778659, "result": "138639 396895 192 211458"}
+{"block": 7, "position": 4, "case": "changes-1000", "engine": "bc-source", "count": 17, "ns": 59922447, "result": "138639 396895 192 211458"}
+{"block": 7, "position": 5, "case": "changes-1000", "engine": "lua", "count": 1, "ns": 1604091, "result": "138639 396895 192 211458"}
+{"block": 7, "position": 6, "case": "changes-1000", "engine": "lua", "count": 2001, "ns": 55613539, "result": "138639 396895 192 211458"}
+{"block": 7, "position": 7, "case": "changes-1000", "engine": "bc-vm", "count": 17, "ns": 9770864, "result": "138639 396895 192 211458"}
+{"block": 7, "position": 0, "case": "tak", "engine": "lua", "count": 61, "ns": 74004213, "result": "7"}
+{"block": 7, "position": 1, "case": "tak", "engine": "bc-source", "count": 3, "ns": 141274617, "result": "7"}
+{"block": 7, "position": 2, "case": "tak", "engine": "bc-vm", "count": 1, "ns": 7531004, "result": "7"}
+{"block": 7, "position": 3, "case": "tak", "engine": "qjs", "count": 1, "ns": 3332338, "result": "7"}
+{"block": 7, "position": 4, "case": "tak", "engine": "qjs", "count": 21, "ns": 41140237, "result": "7"}
+{"block": 7, "position": 5, "case": "tak", "engine": "bc-vm", "count": 3, "ns": 19315251, "result": "7"}
+{"block": 7, "position": 6, "case": "tak", "engine": "lua", "count": 1, "ns": 2295792, "result": "7"}
+{"block": 7, "position": 7, "case": "tak", "engine": "bc-source", "count": 1, "ns": 49263750, "result": "7"}
+{"block": 7, "position": 0, "case": "router-hit", "engine": "bc-vm", "count": 1, "ns": 4600829, "result": "alice"}
+{"block": 7, "position": 1, "case": "router-hit", "engine": "bc-source", "count": 1, "ns": 6347044, "result": "alice"}
+{"block": 7, "position": 2, "case": "router-hit", "engine": "qjs", "count": 50001, "ns": 52956390, "result": "alice"}
+{"block": 7, "position": 3, "case": "router-hit", "engine": "qjs", "count": 1, "ns": 1453203, "result": "alice"}
+{"block": 7, "position": 4, "case": "router-hit", "engine": "bc-vm", "count": 601, "ns": 24455492, "result": "alice"}
+{"block": 7, "position": 5, "case": "router-hit", "engine": "lua", "count": 150001, "ns": 89876452, "result": "alice"}
+{"block": 7, "position": 6, "case": "router-hit", "engine": "lua", "count": 1, "ns": 1146643, "result": "alice"}
+{"block": 7, "position": 7, "case": "router-hit", "engine": "bc-source", "count": 601, "ns": 62968028, "result": "alice"}
+{"block": 7, "position": 0, "case": "changes-20", "engine": "bc-source", "count": 1, "ns": 3092726, "result": "1044 307 4 360"}
+{"block": 7, "position": 1, "case": "changes-20", "engine": "qjs", "count": 1, "ns": 1399297, "result": "1044 307 4 360"}
+{"block": 7, "position": 2, "case": "changes-20", "engine": "lua", "count": 1, "ns": 958133, "result": "1044 307 4 360"}
+{"block": 7, "position": 3, "case": "changes-20", "engine": "bc-vm", "count": 1, "ns": 2383878, "result": "1044 307 4 360"}
+{"block": 7, "position": 4, "case": "changes-20", "engine": "bc-vm", "count": 801, "ns": 7300315, "result": "1044 307 4 360"}
+{"block": 7, "position": 5, "case": "changes-20", "engine": "bc-source", "count": 801, "ns": 53148827, "result": "1044 307 4 360"}
+{"block": 7, "position": 6, "case": "changes-20", "engine": "lua", "count": 100001, "ns": 65327563, "result": "1044 307 4 360"}
+{"block": 7, "position": 7, "case": "changes-20", "engine": "qjs", "count": 20001, "ns": 38550499, "result": "1044 307 4 360"}
+{"block": 8, "position": 0, "case": "tak", "engine": "lua", "count": 1, "ns": 2312917, "result": "7"}
+{"block": 8, "position": 1, "case": "tak", "engine": "bc-vm", "count": 3, "ns": 19135394, "result": "7"}
+{"block": 8, "position": 2, "case": "tak", "engine": "bc-vm", "count": 1, "ns": 7463218, "result": "7"}
+{"block": 8, "position": 3, "case": "tak", "engine": "qjs", "count": 21, "ns": 42913986, "result": "7"}
+{"block": 8, "position": 4, "case": "tak", "engine": "bc-source", "count": 3, "ns": 140693285, "result": "7"}
+{"block": 8, "position": 5, "case": "tak", "engine": "bc-source", "count": 1, "ns": 47686714, "result": "7"}
+{"block": 8, "position": 6, "case": "tak", "engine": "qjs", "count": 1, "ns": 3341809, "result": "7"}
+{"block": 8, "position": 7, "case": "tak", "engine": "lua", "count": 61, "ns": 72489928, "result": "7"}
+{"block": 8, "position": 0, "case": "router-miss", "engine": "bc-source", "count": 801, "ns": 53301072, "result": "not-found"}
+{"block": 8, "position": 1, "case": "router-miss", "engine": "bc-vm", "count": 1, "ns": 4797485, "result": "not-found"}
+{"block": 8, "position": 2, "case": "router-miss", "engine": "qjs", "count": 1, "ns": 1400526, "result": "not-found"}
+{"block": 8, "position": 3, "case": "router-miss", "engine": "qjs", "count": 50001, "ns": 43872826, "result": "not-found"}
+{"block": 8, "position": 4, "case": "router-miss", "engine": "lua", "count": 1, "ns": 1141380, "result": "not-found"}
+{"block": 8, "position": 5, "case": "router-miss", "engine": "bc-source", "count": 1, "ns": 6656932, "result": "not-found"}
+{"block": 8, "position": 6, "case": "router-miss", "engine": "bc-vm", "count": 801, "ns": 25772402, "result": "not-found"}
+{"block": 8, "position": 7, "case": "router-miss", "engine": "lua", "count": 150001, "ns": 72611681, "result": "not-found"}
+{"block": 8, "position": 0, "case": "changes-1000", "engine": "bc-source", "count": 17, "ns": 57304657, "result": "138639 396895 192 211458"}
+{"block": 8, "position": 1, "case": "changes-1000", "engine": "bc-vm", "count": 1, "ns": 3418310, "result": "138639 396895 192 211458"}
+{"block": 8, "position": 2, "case": "changes-1000", "engine": "qjs", "count": 401, "ns": 36691839, "result": "138639 396895 192 211458"}
+{"block": 8, "position": 3, "case": "changes-1000", "engine": "bc-vm", "count": 17, "ns": 9573030, "result": "138639 396895 192 211458"}
+{"block": 8, "position": 4, "case": "changes-1000", "engine": "qjs", "count": 1, "ns": 2709026, "result": "138639 396895 192 211458"}
+{"block": 8, "position": 5, "case": "changes-1000", "engine": "bc-source", "count": 1, "ns": 6888860, "result": "138639 396895 192 211458"}
+{"block": 8, "position": 6, "case": "changes-1000", "engine": "lua", "count": 2001, "ns": 56449164, "result": "138639 396895 192 211458"}
+{"block": 8, "position": 7, "case": "changes-1000", "engine": "lua", "count": 1, "ns": 1583605, "result": "138639 396895 192 211458"}
+{"block": 8, "position": 0, "case": "changes-20", "engine": "qjs", "count": 1, "ns": 1302394, "result": "1044 307 4 360"}
+{"block": 8, "position": 1, "case": "changes-20", "engine": "qjs", "count": 20001, "ns": 39111917, "result": "1044 307 4 360"}
+{"block": 8, "position": 2, "case": "changes-20", "engine": "bc-source", "count": 801, "ns": 53457679, "result": "1044 307 4 360"}
+{"block": 8, "position": 3, "case": "changes-20", "engine": "lua", "count": 1, "ns": 1244070, "result": "1044 307 4 360"}
+{"block": 8, "position": 4, "case": "changes-20", "engine": "bc-source", "count": 1, "ns": 3180955, "result": "1044 307 4 360"}
+{"block": 8, "position": 5, "case": "changes-20", "engine": "lua", "count": 100001, "ns": 64034562, "result": "1044 307 4 360"}
+{"block": 8, "position": 6, "case": "changes-20", "engine": "bc-vm", "count": 801, "ns": 7818223, "result": "1044 307 4 360"}
+{"block": 8, "position": 7, "case": "changes-20", "engine": "bc-vm", "count": 1, "ns": 2521225, "result": "1044 307 4 360"}
+{"block": 8, "position": 0, "case": "router-hit", "engine": "qjs", "count": 1, "ns": 1457254, "result": "alice"}
+{"block": 8, "position": 1, "case": "router-hit", "engine": "bc-vm", "count": 601, "ns": 24908226, "result": "alice"}
+{"block": 8, "position": 2, "case": "router-hit", "engine": "lua", "count": 150001, "ns": 89300244, "result": "alice"}
+{"block": 8, "position": 3, "case": "router-hit", "engine": "qjs", "count": 50001, "ns": 53105699, "result": "alice"}
+{"block": 8, "position": 4, "case": "router-hit", "engine": "bc-vm", "count": 1, "ns": 4946255, "result": "alice"}
+{"block": 8, "position": 5, "case": "router-hit", "engine": "lua", "count": 1, "ns": 1118063, "result": "alice"}
+{"block": 8, "position": 6, "case": "router-hit", "engine": "bc-source", "count": 601, "ns": 63095510, "result": "alice"}
+{"block": 8, "position": 7, "case": "router-hit", "engine": "bc-source", "count": 1, "ns": 6663760, "result": "alice"}
+{"block": 9, "position": 0, "case": "tak", "engine": "bc-source", "count": 1, "ns": 48020132, "result": "7"}
+{"block": 9, "position": 1, "case": "tak", "engine": "qjs", "count": 21, "ns": 41176373, "result": "7"}
+{"block": 9, "position": 2, "case": "tak", "engine": "lua", "count": 61, "ns": 74422655, "result": "7"}
+{"block": 9, "position": 3, "case": "tak", "engine": "bc-vm", "count": 3, "ns": 19303124, "result": "7"}
+{"block": 9, "position": 4, "case": "tak", "engine": "qjs", "count": 1, "ns": 3506351, "result": "7"}
+{"block": 9, "position": 5, "case": "tak", "engine": "lua", "count": 1, "ns": 2230941, "result": "7"}
+{"block": 9, "position": 6, "case": "tak", "engine": "bc-source", "count": 3, "ns": 143450050, "result": "7"}
+{"block": 9, "position": 7, "case": "tak", "engine": "bc-vm", "count": 1, "ns": 8838405, "result": "7"}
+{"block": 9, "position": 0, "case": "changes-1000", "engine": "lua", "count": 2001, "ns": 55608844, "result": "138639 396895 192 211458"}
+{"block": 9, "position": 1, "case": "changes-1000", "engine": "bc-vm", "count": 17, "ns": 9444188, "result": "138639 396895 192 211458"}
+{"block": 9, "position": 2, "case": "changes-1000", "engine": "lua", "count": 1, "ns": 1612656, "result": "138639 396895 192 211458"}
+{"block": 9, "position": 3, "case": "changes-1000", "engine": "bc-vm", "count": 1, "ns": 3327355, "result": "138639 396895 192 211458"}
+{"block": 9, "position": 4, "case": "changes-1000", "engine": "qjs", "count": 1, "ns": 2797337, "result": "138639 396895 192 211458"}
+{"block": 9, "position": 5, "case": "changes-1000", "engine": "bc-source", "count": 17, "ns": 61806182, "result": "138639 396895 192 211458"}
+{"block": 9, "position": 6, "case": "changes-1000", "engine": "bc-source", "count": 1, "ns": 6980148, "result": "138639 396895 192 211458"}
+{"block": 9, "position": 7, "case": "changes-1000", "engine": "qjs", "count": 401, "ns": 37909540, "result": "138639 396895 192 211458"}
+{"block": 9, "position": 0, "case": "router-miss", "engine": "lua", "count": 150001, "ns": 72658297, "result": "not-found"}
+{"block": 9, "position": 1, "case": "router-miss", "engine": "lua", "count": 1, "ns": 1333806, "result": "not-found"}
+{"block": 9, "position": 2, "case": "router-miss", "engine": "qjs", "count": 50001, "ns": 43214347, "result": "not-found"}
+{"block": 9, "position": 3, "case": "router-miss", "engine": "bc-vm", "count": 801, "ns": 26104391, "result": "not-found"}
+{"block": 9, "position": 4, "case": "router-miss", "engine": "bc-source", "count": 801, "ns": 58344568, "result": "not-found"}
+{"block": 9, "position": 5, "case": "router-miss", "engine": "qjs", "count": 1, "ns": 1722540, "result": "not-found"}
+{"block": 9, "position": 6, "case": "router-miss", "engine": "bc-vm", "count": 1, "ns": 5044643, "result": "not-found"}
+{"block": 9, "position": 7, "case": "router-miss", "engine": "bc-source", "count": 1, "ns": 8150504, "result": "not-found"}
+{"block": 9, "position": 0, "case": "changes-20", "engine": "lua", "count": 1, "ns": 1345968, "result": "1044 307 4 360"}
+{"block": 9, "position": 1, "case": "changes-20", "engine": "qjs", "count": 20001, "ns": 40944376, "result": "1044 307 4 360"}
+{"block": 9, "position": 2, "case": "changes-20", "engine": "bc-source", "count": 801, "ns": 55520692, "result": "1044 307 4 360"}
+{"block": 9, "position": 3, "case": "changes-20", "engine": "bc-vm", "count": 1, "ns": 2661415, "result": "1044 307 4 360"}
+{"block": 9, "position": 4, "case": "changes-20", "engine": "lua", "count": 100001, "ns": 63405823, "result": "1044 307 4 360"}
+{"block": 9, "position": 5, "case": "changes-20", "engine": "qjs", "count": 1, "ns": 1632568, "result": "1044 307 4 360"}
+{"block": 9, "position": 6, "case": "changes-20", "engine": "bc-source", "count": 1, "ns": 3377071, "result": "1044 307 4 360"}
+{"block": 9, "position": 7, "case": "changes-20", "engine": "bc-vm", "count": 801, "ns": 8517972, "result": "1044 307 4 360"}
+{"block": 9, "position": 0, "case": "router-hit", "engine": "bc-vm", "count": 601, "ns": 26209103, "result": "alice"}
+{"block": 9, "position": 1, "case": "router-hit", "engine": "lua", "count": 150001, "ns": 88773069, "result": "alice"}
+{"block": 9, "position": 2, "case": "router-hit", "engine": "qjs", "count": 1, "ns": 1544333, "result": "alice"}
+{"block": 9, "position": 3, "case": "router-hit", "engine": "qjs", "count": 50001, "ns": 55476213, "result": "alice"}
+{"block": 9, "position": 4, "case": "router-hit", "engine": "bc-vm", "count": 1, "ns": 4852244, "result": "alice"}
+{"block": 9, "position": 5, "case": "router-hit", "engine": "bc-source", "count": 1, "ns": 6849124, "result": "alice"}
+{"block": 9, "position": 6, "case": "router-hit", "engine": "bc-source", "count": 601, "ns": 64970922, "result": "alice"}
+{"block": 9, "position": 7, "case": "router-hit", "engine": "lua", "count": 1, "ns": 1253710, "result": "alice"}
+{"block": 10, "position": 0, "case": "tak", "engine": "qjs", "count": 21, "ns": 42431362, "result": "7"}
+{"block": 10, "position": 1, "case": "tak", "engine": "lua", "count": 1, "ns": 2487593, "result": "7"}
+{"block": 10, "position": 2, "case": "tak", "engine": "lua", "count": 61, "ns": 80200233, "result": "7"}
+{"block": 10, "position": 3, "case": "tak", "engine": "bc-source", "count": 1, "ns": 53125118, "result": "7"}
+{"block": 10, "position": 4, "case": "tak", "engine": "qjs", "count": 1, "ns": 3693269, "result": "7"}
+{"block": 10, "position": 5, "case": "tak", "engine": "bc-vm", "count": 3, "ns": 20090152, "result": "7"}
+{"block": 10, "position": 6, "case": "tak", "engine": "bc-source", "count": 3, "ns": 155932310, "result": "7"}
+{"block": 10, "position": 7, "case": "tak", "engine": "bc-vm", "count": 1, "ns": 8095877, "result": "7"}
+{"block": 10, "position": 0, "case": "changes-1000", "engine": "bc-vm", "count": 1, "ns": 3710906, "result": "138639 396895 192 211458"}
+{"block": 10, "position": 1, "case": "changes-1000", "engine": "bc-source", "count": 1, "ns": 7406306, "result": "138639 396895 192 211458"}
+{"block": 10, "position": 2, "case": "changes-1000", "engine": "qjs", "count": 401, "ns": 37804133, "result": "138639 396895 192 211458"}
+{"block": 10, "position": 3, "case": "changes-1000", "engine": "lua", "count": 2001, "ns": 56692200, "result": "138639 396895 192 211458"}
+{"block": 10, "position": 4, "case": "changes-1000", "engine": "qjs", "count": 1, "ns": 2759824, "result": "138639 396895 192 211458"}
+{"block": 10, "position": 5, "case": "changes-1000", "engine": "bc-source", "count": 17, "ns": 59040818, "result": "138639 396895 192 211458"}
+{"block": 10, "position": 6, "case": "changes-1000", "engine": "lua", "count": 1, "ns": 1501039, "result": "138639 396895 192 211458"}
+{"block": 10, "position": 7, "case": "changes-1000", "engine": "bc-vm", "count": 17, "ns": 9371429, "result": "138639 396895 192 211458"}
+{"block": 10, "position": 0, "case": "changes-20", "engine": "bc-source", "count": 801, "ns": 53896616, "result": "1044 307 4 360"}
+{"block": 10, "position": 1, "case": "changes-20", "engine": "bc-vm", "count": 801, "ns": 7643746, "result": "1044 307 4 360"}
+{"block": 10, "position": 2, "case": "changes-20", "engine": "lua", "count": 1, "ns": 1191453, "result": "1044 307 4 360"}
+{"block": 10, "position": 3, "case": "changes-20", "engine": "bc-source", "count": 1, "ns": 3108071, "result": "1044 307 4 360"}
+{"block": 10, "position": 4, "case": "changes-20", "engine": "bc-vm", "count": 1, "ns": 2472443, "result": "1044 307 4 360"}
+{"block": 10, "position": 5, "case": "changes-20", "engine": "qjs", "count": 20001, "ns": 39422347, "result": "1044 307 4 360"}
+{"block": 10, "position": 6, "case": "changes-20", "engine": "lua", "count": 100001, "ns": 63532549, "result": "1044 307 4 360"}
+{"block": 10, "position": 7, "case": "changes-20", "engine": "qjs", "count": 1, "ns": 1571500, "result": "1044 307 4 360"}
+{"block": 10, "position": 0, "case": "router-miss", "engine": "lua", "count": 1, "ns": 987209, "result": "not-found"}
+{"block": 10, "position": 1, "case": "router-miss", "engine": "bc-source", "count": 801, "ns": 54313108, "result": "not-found"}
+{"block": 10, "position": 2, "case": "router-miss", "engine": "bc-source", "count": 1, "ns": 7053878, "result": "not-found"}
+{"block": 10, "position": 3, "case": "router-miss", "engine": "qjs", "count": 1, "ns": 1673729, "result": "not-found"}
+{"block": 10, "position": 4, "case": "router-miss", "engine": "lua", "count": 150001, "ns": 65759315, "result": "not-found"}
+{"block": 10, "position": 5, "case": "router-miss", "engine": "bc-vm", "count": 1, "ns": 4866558, "result": "not-found"}
+{"block": 10, "position": 6, "case": "router-miss", "engine": "qjs", "count": 50001, "ns": 45141040, "result": "not-found"}
+{"block": 10, "position": 7, "case": "router-miss", "engine": "bc-vm", "count": 801, "ns": 25880784, "result": "not-found"}
+{"block": 10, "position": 0, "case": "router-hit", "engine": "qjs", "count": 1, "ns": 1544806, "result": "alice"}
+{"block": 10, "position": 1, "case": "router-hit", "engine": "bc-vm", "count": 601, "ns": 25324462, "result": "alice"}
+{"block": 10, "position": 2, "case": "router-hit", "engine": "bc-vm", "count": 1, "ns": 4839147, "result": "alice"}
+{"block": 10, "position": 3, "case": "router-hit", "engine": "bc-source", "count": 1, "ns": 6835060, "result": "alice"}
+{"block": 10, "position": 4, "case": "router-hit", "engine": "bc-source", "count": 601, "ns": 64296911, "result": "alice"}
+{"block": 10, "position": 5, "case": "router-hit", "engine": "lua", "count": 1, "ns": 1271959, "result": "alice"}
+{"block": 10, "position": 6, "case": "router-hit", "engine": "lua", "count": 150001, "ns": 98456018, "result": "alice"}
+{"block": 10, "position": 7, "case": "router-hit", "engine": "qjs", "count": 50001, "ns": 53623556, "result": "alice"}
+{"block": 11, "position": 0, "case": "changes-20", "engine": "bc-source", "count": 801, "ns": 86225312, "result": "1044 307 4 360"}
+{"block": 11, "position": 1, "case": "changes-20", "engine": "bc-vm", "count": 1, "ns": 4212451, "result": "1044 307 4 360"}
+{"block": 11, "position": 2, "case": "changes-20", "engine": "qjs", "count": 1, "ns": 2017879, "result": "1044 307 4 360"}
+{"block": 11, "position": 3, "case": "changes-20", "engine": "lua", "count": 100001, "ns": 72812619, "result": "1044 307 4 360"}
+{"block": 11, "position": 4, "case": "changes-20", "engine": "lua", "count": 1, "ns": 1139020, "result": "1044 307 4 360"}
+{"block": 11, "position": 5, "case": "changes-20", "engine": "bc-source", "count": 1, "ns": 3275585, "result": "1044 307 4 360"}
+{"block": 11, "position": 6, "case": "changes-20", "engine": "qjs", "count": 20001, "ns": 39087129, "result": "1044 307 4 360"}
+{"block": 11, "position": 7, "case": "changes-20", "engine": "bc-vm", "count": 801, "ns": 7666593, "result": "1044 307 4 360"}
+{"block": 11, "position": 0, "case": "router-hit", "engine": "bc-vm", "count": 601, "ns": 26502113, "result": "alice"}
+{"block": 11, "position": 1, "case": "router-hit", "engine": "qjs", "count": 50001, "ns": 54047217, "result": "alice"}
+{"block": 11, "position": 2, "case": "router-hit", "engine": "bc-vm", "count": 1, "ns": 4904173, "result": "alice"}
+{"block": 11, "position": 3, "case": "router-hit", "engine": "bc-source", "count": 1, "ns": 6684022, "result": "alice"}
+{"block": 11, "position": 4, "case": "router-hit", "engine": "lua", "count": 150001, "ns": 97005856, "result": "alice"}
+{"block": 11, "position": 5, "case": "router-hit", "engine": "lua", "count": 1, "ns": 1249371, "result": "alice"}
+{"block": 11, "position": 6, "case": "router-hit", "engine": "bc-source", "count": 601, "ns": 63898770, "result": "alice"}
+{"block": 11, "position": 7, "case": "router-hit", "engine": "qjs", "count": 1, "ns": 1556845, "result": "alice"}
+{"block": 11, "position": 0, "case": "changes-1000", "engine": "qjs", "count": 1, "ns": 2988347, "result": "138639 396895 192 211458"}
+{"block": 11, "position": 1, "case": "changes-1000", "engine": "bc-vm", "count": 1, "ns": 3342054, "result": "138639 396895 192 211458"}
+{"block": 11, "position": 2, "case": "changes-1000", "engine": "lua", "count": 2001, "ns": 58810117, "result": "138639 396895 192 211458"}
+{"block": 11, "position": 3, "case": "changes-1000", "engine": "bc-source", "count": 1, "ns": 7463453, "result": "138639 396895 192 211458"}
+{"block": 11, "position": 4, "case": "changes-1000", "engine": "qjs", "count": 401, "ns": 38087694, "result": "138639 396895 192 211458"}
+{"block": 11, "position": 5, "case": "changes-1000", "engine": "bc-vm", "count": 17, "ns": 9582666, "result": "138639 396895 192 211458"}
+{"block": 11, "position": 6, "case": "changes-1000", "engine": "bc-source", "count": 17, "ns": 60188040, "result": "138639 396895 192 211458"}
+{"block": 11, "position": 7, "case": "changes-1000", "engine": "lua", "count": 1, "ns": 1592262, "result": "138639 396895 192 211458"}
+{"block": 11, "position": 0, "case": "router-miss", "engine": "bc-source", "count": 801, "ns": 53349459, "result": "not-found"}
+{"block": 11, "position": 1, "case": "router-miss", "engine": "lua", "count": 1, "ns": 1195347, "result": "not-found"}
+{"block": 11, "position": 2, "case": "router-miss", "engine": "bc-source", "count": 1, "ns": 6612179, "result": "not-found"}
+{"block": 11, "position": 3, "case": "router-miss", "engine": "bc-vm", "count": 801, "ns": 25547703, "result": "not-found"}
+{"block": 11, "position": 4, "case": "router-miss", "engine": "qjs", "count": 50001, "ns": 44517540, "result": "not-found"}
+{"block": 11, "position": 5, "case": "router-miss", "engine": "bc-vm", "count": 1, "ns": 4900808, "result": "not-found"}
+{"block": 11, "position": 6, "case": "router-miss", "engine": "lua", "count": 150001, "ns": 65451099, "result": "not-found"}
+{"block": 11, "position": 7, "case": "router-miss", "engine": "qjs", "count": 1, "ns": 1560789, "result": "not-found"}
+{"block": 11, "position": 0, "case": "tak", "engine": "bc-source", "count": 1, "ns": 49503510, "result": "7"}
+{"block": 11, "position": 1, "case": "tak", "engine": "bc-source", "count": 3, "ns": 142775296, "result": "7"}
+{"block": 11, "position": 2, "case": "tak", "engine": "bc-vm", "count": 3, "ns": 20446279, "result": "7"}
+{"block": 11, "position": 3, "case": "tak", "engine": "bc-vm", "count": 1, "ns": 7773357, "result": "7"}
+{"block": 11, "position": 4, "case": "tak", "engine": "lua", "count": 61, "ns": 73660082, "result": "7"}
+{"block": 11, "position": 5, "case": "tak", "engine": "lua", "count": 1, "ns": 2352628, "result": "7"}
+{"block": 11, "position": 6, "case": "tak", "engine": "qjs", "count": 1, "ns": 3171347, "result": "7"}
+{"block": 11, "position": 7, "case": "tak", "engine": "qjs", "count": 21, "ns": 41325459, "result": "7"}

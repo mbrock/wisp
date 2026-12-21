@@ -6,6 +6,8 @@ The immediate obstacle to a long-running Wisp server is memory growth. A thousan
 
 [Reproduce or reanalyze](REPRODUCE.md) · [Script timings](scripts.jsonl) · [Evaluator timings](evaluators.jsonl) · [HTTP timings](requests.csv) · [Heap probe](heap.jsonl)
 
+This study measures the **source evaluator**. The [opt-in register VM](../../../BYTECODE.md) has a separate four-engine comparison using the same scripts. It does not change the host callback lifetime measured here.
+
 ## Small jobs cost tens of microseconds in Wisp
 
 Median estimated time for one additional job in the same process, including the guest loop and any collections. These are **microseconds**, except for the last two rows. All three engines are interpreters. Lua is PUC Lua 5.5.1, QuickJS is Bellard's 2026-06-04 release, and Wisp is the native CLI at `ce9fc1d` with stock columns, Zig 0.16.0 ReleaseFast and LLVM.
