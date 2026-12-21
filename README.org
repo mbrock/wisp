@@ -238,6 +238,13 @@ alone.  It includes [[file:benchmarks/heap/REPRODUCE.md][build and measurement i
 Wasm results, and the raw measurements.  The default remains
 =-Dlayout=soa=.
 
+** Bytecode experiment
+
+The [[file:BYTECODE.md][register VM proposal]] explores how to run ordinary code without
+allocating a heap frame per expression, while preserving inspectable,
+resumable computations.  The hand-assembled benchmark runs separately;
+the evaluator and tape format are unchanged.
+
 ** Cross-language sweep
 
 Run the Gabriel workloads in Wisp, Python, Ruby, Tcl, JavaScript,

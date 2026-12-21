@@ -1403,6 +1403,27 @@ test "live redefinition affects new calls but not saved or suspended callees" {
     );
 }
 
+test "a suspended call keeps its callee and values but reads live code and remaining forms" {
+    try expectEval("(pause t 1 (old 1 7 1) (patched 1 8 41) new 1)",
+        \\(do
+        \\  (defun emit (a b c) (list 'old a b c))
+        \\  (let ((k nil) (n 0) (old #'emit))
+        \\    (let ((initial
+        \\            (call-with-prompt 'stop
+        \\              (fn () (emit (do (set! n (+ n 1)) n)
+        \\                           (send-with-default! 'stop 'pause nil)
+        \\                           n))
+        \\              (fn (v way) (do (set! k way) v)))))
+        \\      (defun emit (a b c) 'new)
+        \\      (list initial (eq? (ktx-fun k) old) (ktx-pos k)
+        \\            (call k 7)
+        \\            (do (set-code! old '(list 'patched a b c))
+        \\                (set-head! (ktx-arg k) '(+ n 40))
+        \\                (call k 8))
+        \\            (emit 1 2 3) n))))
+    );
+}
+
 test "(list 1 2 3)" {
     try expectEval("(1 2 3)", "(list 1 2 3)");
 }

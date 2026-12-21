@@ -67,6 +67,63 @@ git clone https://github.com/mbrock/nxtui.git "$out/nxtui"
 taskset -c 4 python3 -B "$b/evaluators.py" "$out/clang-native" > "$b/evaluators.jsonl"
 ```
 
+## Isolate the bytecode loop
+
+The [design experiment](../../../BYTECODE.md) needs only Zig and the `changes.txt` and frozen `core/boot.core` from the script comparison. Run from the repository root with `b` and `out` as above. Build the same two one-job scripts without timing the other languages. Only run these trusted inputs: the executable evaluates the file as Wisp source, then assumes the original definitions for its hand-assembled loop.
+
+```bash
+set -eu
+PYTHONPATH="$b" python3 -B - <<'PY'
+from measure import WORK, program
+changes = [list(map(int, line.split())) for line in (WORK / 'changes.txt').read_text().splitlines()]
+for n in (20, 1000):
+    (WORK / f'changes-{n}-wisp-1.wisp').write_text(program(f'changes-{n}', 'wisp', 1, changes[:n]))
+PY
+printf 'pub const row_mask: u32 = 0;\npub const direct_columns: bool = false;\n' > "$out/heap.zig"
+printf 'pub const %s: bool = false;\n' heap_metrics reserve_survivors semantic_profile > "$out/bench.zig"
+printf 'pub const semantic_profile = true;\n' > "$out/profile.zig"
+for mode in bench profile; do
+  zig build-exe -OReleaseFast -fllvm -lc --dep build_options --dep heap_options \
+    -Mroot=core/bytecode-bench.zig -Mbuild_options="$out/$mode.zig" -Mheap_options="$out/heap.zig" \
+    -femit-bin="$out/dispatch-$mode"
+done
+{
+  taskset -c 4 "$out/dispatch-profile" "$out/changes-1000-wisp-1.wisp" 1
+  for i in {1..12}; do
+    taskset -c 4 "$out/dispatch-bench" "$out/changes-20-wisp-1.wisp" 800
+    taskset -c 4 "$out/dispatch-bench" "$out/changes-1000-wisp-1.wisp" 16
+  done
+} > "$b/dispatch.jsonl"
+```
+
+Analyze the archived or regenerated samples from the root:
+
+```bash
+python3 - <<'PY'
+import json, statistics as s
+profile, *timings = map(json.loads, open('benchmarks/cross-language/embedded/dispatch.jsonl'))
+print(profile['source_profile'])
+assert len(timings) == 24
+for size, answer in [(20, [1044,307,4,360]), (1000, [138639,396895,192,211458])]:
+    rows = [x for x in timings if x['rows'] == size]
+    assert len(rows) == 12 and all(x['answer'] == answer and x['source_profile'] is None for x in rows)
+    for key in ['source_ns', 'kernel_ns']:
+        a = [x[key] / x['jobs'] / 1000 for x in rows]
+        print(size, key, 'us/job (min, median, max)', min(a), s.median(a), max(a))
+PY
+```
+
+To see why the loop saves nine words per row, replace the base case with a capture. Run with the CLI built above. Walk the captured frames via the public debugger operations. Expect `NIL`, four `DO`s, then eight `DO`s. Use the primitive directly because the library `send!` wrapper adds frames of its own.
+
+```bash
+body=$(sed "s/(list added deleted large biggest)/(send-with-default! 'stop 0 nil)/" "$b/changes.wisp")
+for rows in 'nil' "'((2 3))" "'((2 3) (7 5))"; do
+  core/zig-out/control/bin/wisp eval "(do $body
+    (defun walk (k) (if (top? k) nil (cons (ktx-fun k) (walk (ktx-hop k)))))
+    (call-with-prompt 'stop (fn () (summarize $rows 0 0 0 0)) (fn (v k) (walk k))))"
+done
+```
+
 ## Exercise the real server
 
 Use the original source tree for both the timed Wisp server and the heap probe. Its build generates a new boot image, so exact starting sizes can vary. Run only on an isolated test machine: the Wisp development server listens on all interfaces. Start these two commands in separate terminals from the repository root after the build, with the variables above set. In an Amp orb, use supervised services instead.
