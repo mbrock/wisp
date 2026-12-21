@@ -9,6 +9,7 @@ from statistics import fmean, geometric_mean, median
 from run import CASES, HERE
 
 LAYOUTS = ('soa', 'frames', 'flat', 'aos')
+MIXED = ('flat', 'duo', 'ktx', 'v32', 'duo-ktx', 'duo-v32', 'ktx-v32', 'duo-ktx-v32', 'aos')
 TARGETS = {'native': 'Xeon', 'plain': 'Xeon, no hooks', 'mac': 'Apple ARM', 'wasm': 'Wasm / V8'}
 
 
@@ -39,8 +40,11 @@ def analyze():
     with (HERE / 'cases.csv').open('w', newline='') as output:
         writer = csv.writer(output, lineterminator='\n')
         writer.writerow('target case layout reference wall_ms paired_wall_ratio mutator_ms gc_ms pauses p50_us p95_us max_us alloc_MB_s reserved_B peak_RSS_KiB'.split())
-        for name in [*TARGETS, 'specialized', 'reserve']:
-            layouts = ('soa', 'reserve-soa', 'aos', 'reserve-aos') if name == 'reserve' else LAYOUTS
+        for name in [*TARGETS, 'specialized', 'reserve', 'mixed', 'confirm']:
+            layouts = {'reserve': ('soa', 'reserve-soa', 'aos', 'reserve-aos'),
+                       'mixed': MIXED, 'confirm': ('flat', 'duo-ktx-v32', 'aos')}.get(name, LAYOUTS)
+            plain = name in ('plain', 'confirm')
+            baseline = layouts[0]
             rows = load(name)
             data = {(r['block'], r['benchmark'], r['layout']): r for r in rows}
             blocks = range(1 + max(r['block'] for r in rows))
@@ -48,7 +52,8 @@ def analyze():
             for r in rows:
                 c = r['benchmark']
                 assert CASES[c] == r['iterations'] and r['elapsed_ns'] > 0
-                if name == 'plain':
+                if plain:
+                    assert (r['heap_bytes_start'], r['heap_bytes_end']) == hashes[c][2:4]
                     continue
                 identity = tuple(r[k] for k in ('tape', 'result', 'heap_start', 'heap_end', 'before', 'after'))
                 assert hashes.setdefault(c, identity) == identity, (name, c)
@@ -65,13 +70,13 @@ def analyze():
                 assert r['mut'] > 0 and r['allocated'] > 0
             print(name, len(blocks), 'blocks; ratio [paired 95% bootstrap interval]')
             for layout in layouts:
-                ref = layout.removeprefix('reserve-') if name == 'reserve' else 'soa'
+                ref = layout.removeprefix('reserve-') if name == 'reserve' else baseline
                 for c in CASES:
                     samples = [data[b, c, layout] for b in blocks]
                     elapsed = median(r['elapsed_ns'] for r in samples)
                     ratio = median(data[b, c, layout]['elapsed_ns'] / data[b, c, ref]['elapsed_ns'] for b in blocks)
                     fields = [name, c, layout, ref, round(elapsed / 1e6, 3), round(ratio, 4)]
-                    if name == 'plain':
+                    if plain:
                         fields += [''] * 8
                     else:
                         pauses = [v for r in samples for v in r['pauses']]
@@ -83,16 +88,17 @@ def analyze():
                     writer.writerow([*fields, median(r['rss_kib'] for r in samples)])
                 if layout == ref:
                     continue
-                for key in (['elapsed_ns'] if name == 'plain' else ['elapsed_ns', 'mut', 'gc']):
+                for key in (['elapsed_ns'] if plain else ['elapsed_ns', 'mut', 'gc']):
                     ratios = [geometric_mean(data[b, c, layout][key] / data[b, c, ref][key]
                                              for c in CASES) for b in blocks]
                     effects[name, layout, key] = estimate(ratios)
                     print(layout, key, *(round(x, 4) for x in effects[name, layout, key]))
             if name == 'reserve':
                 continue
-            paired = [geometric_mean(data[b, c, 'aos']['elapsed_ns'] / data[b, c, 'flat']['elapsed_ns']
+            layout, ref = ('duo-ktx-v32', 'aos') if baseline == 'flat' else ('aos', 'flat')
+            paired = [geometric_mean(data[b, c, layout]['elapsed_ns'] / data[b, c, ref]['elapsed_ns']
                                      for c in CASES) for b in blocks]
-            print('rows / flat', *(round(x, 4) for x in estimate(paired)))
+            print(layout, '/', ref, *(round(x, 4) for x in estimate(paired)))
     original = load('original')
     wall = {(r['block'], r['benchmark'], r['layout']): r['elapsed_ns'] for r in original}
     blocks = range(1 + max(r['block'] for r in original))

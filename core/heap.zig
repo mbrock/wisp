@@ -221,13 +221,9 @@ fn Storage(comptime T: type, comptime rows: bool) type {
 pub fn Tab(comptime tag: Tag) type {
     return struct {
         const This = @This();
-        const layout = @import("heap_options").layout;
-        pub const rows = switch (layout) {
-            .soa, .flat => false,
-            .aos => true,
-            .frames => tag == .ktx,
-        };
-        const custom = rows or layout == .flat;
+        const options = @import("heap_options");
+        pub const rows = options.row_mask & (@as(u32, 1) << @intFromEnum(tag)) != 0;
+        const custom = rows or options.direct_columns;
 
         pub const Field = std.MultiArrayList(Row(tag)).Field;
 

@@ -1,11 +1,30 @@
 const std = @import("std");
+const word = @import("word.zig");
 
 const Layout = enum { soa, aos, frames, flat };
 
-fn configureHeap(b: *std.Build, exe: *std.Build.Step.Compile, layout: Layout) void {
+// Only pointer tags have tables. Keep the build flags in sync with the heap.
+const Table = blk: {
+    var names: [word.pointerTags.len][:0]const u8 = undefined;
+    var values: [word.pointerTags.len]u5 = undefined;
+    for (word.pointerTags, 0..) |tag, i| {
+        names[i] = @tagName(tag);
+        values[i] = @intFromEnum(@as(word.Tag, tag));
+    }
+    break :blk @Enum(u5, .exhaustive, &names, &values);
+};
+
+fn heapOptions(b: *std.Build, layout: Layout, rows: []const Table) *std.Build.Step.Options {
+    var mask: u32 = switch (layout) {
+        .soa, .flat => 0,
+        .frames => 1 << @intFromEnum(Table.ktx),
+        .aos => std.math.maxInt(u32),
+    };
+    for (rows) |table| mask |= @as(u32, 1) << @intFromEnum(table);
     const options = b.addOptions();
-    options.addOption(Layout, "layout", layout);
-    exe.root_module.addOptions("heap_options", options);
+    options.addOption(u32, "row_mask", mask);
+    options.addOption(bool, "direct_columns", layout == .flat);
+    return options;
 }
 
 fn addNanoarrow(
@@ -42,6 +61,8 @@ pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
     const standardTarget = b.standardTargetOptions(.{});
     const layout = b.option(Layout, "layout", "Heap tables: soa, aos, frames (only ktx in rows), flat (specialized SoA)") orelse .soa;
+    const rows = b.option([]const Table, "rows", "Also store this table in rows (repeat for more tables)") orelse &.{};
+    const heap = heapOptions(b, layout, rows);
     const semanticProfile = b.option(
         bool,
         "semantic-profile",
@@ -95,6 +116,7 @@ pub fn build(b: *std.Build) void {
 
     const benchmark = b.addExecutable(.{
         .name = "wisp-bench",
+        .use_llvm = b.option(bool, "bench-llvm", "Force LLVM on or off for wisp-bench"),
         .root_module = b.createModule(.{
             .root_source_file = b.path("benchmark.zig"),
             .target = standardTarget,
@@ -226,10 +248,11 @@ pub fn build(b: *std.Build) void {
     b.step("image-build", "Build the heap export experiment").dependOn(&b.addInstallArtifact(image, .{}).step);
 
     // Use one boot image. The browser ABI exposes writable column pointers.
-    configureHeap(b, boot, .soa);
-    configureHeap(b, wasmLib, .soa);
+    const columns = heapOptions(b, .soa, &.{});
+    boot.root_module.addOptions("heap_options", columns);
+    wasmLib.root_module.addOptions("heap_options", columns);
     for ([_]*std.Build.Step.Compile{ exe, benchmark, image, tests, testsPrty, testsArrow }) |artifact|
-        configureHeap(b, artifact, layout);
+        artifact.root_module.addOptions("heap_options", heap);
 
     if (!(b.option(bool, "reuse-boot", "Reuse existing boot.core for controlled comparisons") orelse false)) {
         for ([_]*std.Build.Step.Compile{ exe, benchmark, image, wasmLib, tests, testsPrty }) |artifact|
@@ -284,6 +307,6 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
         }),
     });
-    configureHeap(b, micro, layout);
+    micro.root_module.addOptions("heap_options", heap);
     b.step("micro-build", "Build heap experiments").dependOn(&b.addInstallArtifact(micro, .{}).step);
 }

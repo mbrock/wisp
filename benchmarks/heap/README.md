@@ -1,6 +1,6 @@
 # Wisp's heap: use rows to evaluate, columns to inspect
 
-**If I were starting over, I'd keep the 32-bit words, per-type tables and explicit control state. I'd store each object as a small row within its table, and keep the columnar tape and Arrow schema.** Make the inspector work from a snapshot, with a way to request just the columns it needs. For today's browser, keep real columns until clients no longer depend on writable column pointers. No production default changes in this experiment.
+**If I were starting over, I'd keep the 32-bit words, per-type tables and explicit control state. I'd choose layout per table at compile time, starting with rows for pairs, continuation frames and word-vector descriptors on Xeon.** Keep the columnar tape and Arrow schema. Make the inspector work from a snapshot, with a way to request just the columns it needs. For today's browser, keep real columns until clients no longer depend on writable column pointers. No production default changes in this experiment.
 
 Rows cut evaluation time by **12.0% on Xeon, 4.75% on Apple ARM and 10.1% on Wasm/V8** relative to Wisp's `MultiArrayList` columns. Making column access cheaper erased the ARM advantage and roughly halved the Xeon one. When the job was finding all frames with a given `fun`, direct columns processed **6.3 times** as many frames per second as rows with the same vector algorithm. The decision turns on how often you ask that question compared with how often you execute a frame.
 
@@ -36,6 +36,30 @@ Each point gives equal weight to 14 Lisp workloads. Times below are ratios, **lo
 The Xeon result wasn't one slow benchmark. Median paired row/stock ratios ranged from 0.860 for lookup eight environments out to 0.906 for deep effects. The library list pipeline, backquote and both router cases were between 0.878 and 0.888. An earlier session on another vCPU put rows at 0.887 of stock and 0.965 of direct columns. Treat a few percentage points as sensitive to the run environment. Against the **untouched** `35552fbe` executable built with the same image, the 13 shared cases without hooks gave 0.987 [0.979, 0.996] for the new stock control, 0.929 for direct columns and 0.890 for rows. The abstraction did not slow the baseline to create the effect.
 
 On ARM, the tie conceals opposing effects. Relative to direct columns, rows took 6.4% less time creating closures but 4.2% more time on iterative list division (paired geometric means). Don't transfer an x86 win to every Wisp host. The Wasm run used WASI and eager V8 compilation, not the browser's DOM bindings or a browser startup benchmark.
+
+### Three row tables beat all ten in a fresh Xeon run
+
+Zig can [choose rows independently for any table](REPRODUCE.md#choose-rows-per-table). The build derives the legal table names from the pointer tags. Each `Tab(tag)` resolves its storage type at compile time, so a field access never asks which layout is active. For example, `-Dlayout=flat -Drows=duo -Drows=ktx -Drows=v32` puts pairs, continuation frames and word-vector descriptors in rows. Vector contents stay in their existing word buffer. The other seven tables use direct columns.
+
+The [first sweep](raw/mixed.jsonl) tried all eight combinations of those three switches plus all rows, with LLVM, GC clocks, 14 programs and 12 randomized blocks. Each column below divides time by the corresponding time with all tables in direct columns. The `ktx` row differs from the earlier `frames` preset because the other tables here use direct rather than stock columns.
+
+| Tables in rows | Wall time [95%] | Outside GC | In GC |
+|---|---:|---:|---:|
+| None | 1.000 | 1.000 | 1.000 |
+| Pairs | 0.990 [0.979, 1.002] | 0.993 | 0.970 |
+| Frames | 0.961 [0.941, 0.983] | 0.955 | 1.001 |
+| Vector descriptors | 0.978 [0.968, 0.988] | 0.977 | 0.991 |
+| Pairs + frames | 0.971 [0.960, 0.980] | 0.972 | 0.968 |
+| Pairs + vector descriptors | 0.977 [0.965, 0.988] | 0.979 | 0.964 |
+| Frames + vector descriptors | 0.956 [0.944, 0.968] | 0.953 | 0.988 |
+| All three | **0.939 [0.927, 0.950]** | 0.936 | 0.962 |
+| All ten | 0.954 [0.939, 0.971] | 0.954 | 0.960 |
+
+Frames alone saved 4.5% outside GC and almost nothing inside. Pairs alone showed the opposite pattern, saving 3% inside GC and little outside. The three-table mix had the lowest wall time, but we picked it after seeing these numbers and its paired ratio to all rows was 0.984 [0.968, 1.001].
+
+I kept just that mix and both controls for [16 new randomized blocks](raw/confirm.jsonl) without GC clocks or semantic counters. The mix took **0.945 [0.931, 0.956] of direct-column time and 0.981 [0.972, 0.989] of all-row time**. All 14 median paired ratios favored the mix over direct columns. The same programs and machine limit the conclusion. We didn't search all 1,024 combinations, and each choice also changes generated code. For example, the mixed `step.attemptOneStep` had the same three conditional moves and 37 call sites as all rows, but occupied 43 more bytes. These data don't establish why the seven remaining tables did better in columns.
+
+Both the pair-and-frame build and the three-table build produced the same four tape snapshots and Arrow file as stock, byte for byte. The three-table mix still requires gathering `ktx` fields for a columnar export. If zero-copy frame queries matter more than evaluation, the pairs-plus-descriptors mix keeps frame columns and saved 2.3% against direct columns in the first sweep only.
 
 ### Zig's code generator changes the apparent payoff from rows
 
@@ -172,6 +196,6 @@ Every timed Lisp case checks its result. For the metrics runs, final canonical t
 
 ## What I would change first
 
-1. Use typed rows in an evaluator-first build. Keep a canonical columnar interchange format. For a live browser inspector that writes through column pointers, start with direct columns and measure end-to-end interaction before changing the ABI. A temporary gathered array cannot preserve write-through semantics.
+1. For the Xeon evaluator, try rows for `duo`, `ktx` and `v32` first. Compare that mix with both uniform layouts on other hosts. Keep a canonical columnar interchange format. For a live browser inspector that writes through column pointers, start with direct columns and measure end-to-end interaction before changing the ABI. A temporary gathered array cannot preserve write-through semantics.
 2. Instrument retainer paths from `way`, `meta`, closures and vectors at collections. Compare bytes copied per completed request and p95 pause, not just frame allocation counts. Address persistent string payloads separately. Try adaptive reservation only on high-survival tables.
 3. Give the inspector projected scans over a paused heap or snapshot, and invalidate cached indices on collection. If repeated inspection dominates real sessions, prefer direct columns there. The ARM tie makes that a particularly inexpensive choice on the tested host.

@@ -19,27 +19,40 @@ python3 -B run.py --layouts soa,aos --blocks 1
 
 For a new image, instead run `(cd ../../core && zig build boot-image -Doptimize=ReleaseFast)` once. Use `-Dreuse-boot` thereafter, including on tests, or the build will regenerate it. All `build.sh` variants reuse it. To try the actual CLI, run `(cd ../../core && zig build -Dreuse-boot -Dlayout=aos -Doptimize=ReleaseFast)` and start `../../core/zig-out/bin/wisp`. `-Dlayout` accepts `soa` (default), `aos`, `frames`, `flat`. The boot generator and browser module stay `soa` for all builds. `wasm32-wasi` below builds the standalone benchmark for the selected layout.
 
+## Choose rows per table
+
+Repeat `-Drows` to add row tables to a preset. Zig derives the accepted names from `word.pointerTags`: `duo`, `sym`, `fun`, `mac`, `v08`, `v32`, `pkg`, `run`, `ktx`, `ext`. For example, to try the three-table mix in the CLI:
+
+```sh
+(cd ../../core && zig build -Dreuse-boot -Doptimize=ReleaseFast -Dlayout=flat -Drows=duo -Drows=ktx -Drows=v32)
+```
+
+`flat` keeps the other tables in direct columns. Omit it to keep them in stock `MultiArrayList` columns. `-Drows=ktx` alone is equivalent to `-Dlayout=frames`. These flags apply at compile time. They do not change the image format or the browser's writable columns.
+
+The [mixed sweep](raw/mixed.jsonl) tests eight combinations plus all rows. In `build.sh`, hyphens separate row tags on a `flat` base. The [confirmation](raw/confirm.jsonl) compares the selected mix against both controls in fresh blocks with GC clocks and semantic counters off. The commands replace the archived measurements.
+
+```sh
+bash build.sh mixed
+bash build.sh confirm
+taskset -c 4 python3 -B run.py --target mixed --layouts flat,duo,ktx,v32,duo-ktx,duo-v32,ktx-v32,duo-ktx-v32,aos --blocks 12 --seed 766 > raw/mixed.jsonl
+taskset -c 4 python3 -B run.py --target confirm --plain --layouts flat,duo-ktx-v32,aos --blocks 16 --seed 2087 > raw/confirm.jsonl
+```
+
 ## Isolate the Zig code generator on Linux x86-64
 
-`native` in the original experiment names the target, not Zig's self-hosted backend. Run `python3 -B backends.py` to check the archived [backend data](raw/backends.jsonl). To repeat it, start with the same frozen image as above. The commands below reproduce the option modules from the plain build, without GC clocks or counters. `--show-builtin` reports `stage2_llvm` by default and with `-fllvm`, `stage2_x86_64` with `-fno-llvm` on Zig 0.16.0 here.
+`native` in the original experiment names the target, not Zig's self-hosted backend. Run `python3 -B backends.py` to check the archived [backend data](raw/backends.jsonl). To repeat it, start with the same frozen image as above. `-Dbench-llvm` sets the code generator for the evaluator benchmark only. `--show-builtin` reports `stage2_llvm` by default and with `-fllvm`, `stage2_x86_64` with `-fno-llvm` on Zig 0.16.0 here.
 
 ```bash
 set -eu
 (
   cd ../../core
-  out=zig-out/backends
-  mkdir -p "$out"
-  printf 'pub const %s: bool = false;\n' heap_metrics reserve_survivors semantic_profile > "$out/bench.zig"
   for flag in '' -fllvm -fno-llvm; do
     zig build-exe -OReleaseFast $flag --show-builtin | grep 'pub const zig_backend'
   done
   for layout in soa aos flat frames; do
-    printf 'pub const layout = enum(u2) { soa, aos, frames, flat }.%s;\n' "$layout" > "$out/table.zig"
-    for flag in fllvm fno-llvm; do
-      zig build-exe -OReleaseFast "-$flag" --dep build_options --dep heap_options \
-        -Mroot="$PWD/benchmark.zig" -Mbuild_options="$out/bench.zig" -Mheap_options="$out/table.zig" \
-        --name wisp-bench -femit-bin="$out/$layout-$flag"
-    done
+    flags=(-Dreuse-boot -Doptimize=ReleaseFast -Dsemantic-profile=false -Dlayout="$layout")
+    zig build bench-build "${flags[@]}" -Dbench-llvm=true -p "zig-out/backends/$layout-fllvm"
+    zig build bench-build "${flags[@]}" -Dbench-llvm=false -p "zig-out/backends/$layout-fno-llvm"
   done
 )
 taskset -c 4 python3 -B backends.py --measure > raw/backends.jsonl

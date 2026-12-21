@@ -20,7 +20,7 @@ def measure():
         for case in rng.sample(list(COUNTS), len(COUNTS)):
             n = COUNTS[case]
             for position, engine in enumerate(rng.sample(ENGINES, len(ENGINES))):
-                exe = CORE / 'zig-out' / 'backends' / engine
+                exe = CORE / 'zig-out' / 'backends' / engine / 'bin' / 'wisp-bench'
                 r = json.loads(subprocess.check_output([exe, case, str(n), str(max(1, n // 10))]))
                 assert r['benchmark'] == case and r['iterations'] == n
                 print(json.dumps(dict(block=block, case=case, position=position, engine=engine,
