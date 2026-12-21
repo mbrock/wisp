@@ -1,5 +1,9 @@
 # Wisp cross-language benchmark sweep
 
+For Lua and QuickJS, see the [application comparison](embedded/README.md).
+It times the same routing decisions with each language's usual control
+flow, a Git history summary, and real HTTP requests to the Wisp dev server.
+
 This is a small implementation-comparison suite, not a claim about
 which language is intrinsically fastest. It combines four
 Gabriel-derived workloads with four cases derived from this

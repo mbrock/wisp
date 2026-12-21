@@ -1,0 +1,15 @@
+;; One dashboard refresh over pre-parsed Git numstat records.
+(defun summarize (rows added deleted large biggest)
+  (if (nil? rows)
+      (list added deleted large biggest)
+    (let* ((row (head rows))
+           (a (head row))
+           (d (head (tail row)))
+           (size (+ a d)))
+      (summarize (tail rows) (+ added a) (+ deleted d)
+                 (if (< size 100) large (+ large 1))
+                 (if (< biggest size) size biggest)))))
+
+(defun refresh (count)
+  (let ((summary (summarize *changes* 0 0 0 0)))
+    (if (eq? count 1) summary (refresh (- count 1)))))
