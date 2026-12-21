@@ -1,5 +1,13 @@
 const std = @import("std");
 
+const Layout = enum { soa, aos, frames, flat };
+
+fn configureHeap(b: *std.Build, exe: *std.Build.Step.Compile, layout: Layout) void {
+    const options = b.addOptions();
+    options.addOption(Layout, "layout", layout);
+    exe.root_module.addOptions("heap_options", options);
+}
+
 fn addNanoarrow(
     b: *std.Build,
     name: []const u8,
@@ -33,6 +41,7 @@ fn addNanoarrow(
 pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
     const standardTarget = b.standardTargetOptions(.{});
+    const layout = b.option(Layout, "layout", "Heap tables: soa, aos, frames (only ktx in rows), flat (specialized SoA)") orelse .soa;
     const semanticProfile = b.option(
         bool,
         "semantic-profile",
@@ -53,6 +62,7 @@ pub fn build(b: *std.Build) void {
     });
     const bootRun = b.addRunArtifact(boot);
     bootRun.setCwd(b.path("."));
+    b.step("boot-image", "Generate boot.core").dependOn(&bootRun.step);
 
     const nanoarrow = addNanoarrow(
         b,
@@ -92,6 +102,8 @@ pub fn build(b: *std.Build) void {
         }),
     });
     const benchmarkOptions = b.addOptions();
+    benchmarkOptions.addOption(bool, "heap_metrics", b.option(bool, "heap-metrics", "Measure GC pauses and hash the final tape") orelse false);
+    benchmarkOptions.addOption(bool, "reserve_survivors", b.option(bool, "reserve-survivors", "Benchmark reserving the previous live set at GC") orelse false);
     benchmarkOptions.addOption(
         bool,
         "semantic_profile",
@@ -202,11 +214,27 @@ pub fn build(b: *std.Build) void {
     testsArrow.root_module.linkLibrary(nanoarrow);
     const testsArrowRun = b.addRunArtifact(testsArrow);
 
-    exe.step.dependOn(&bootRun.step);
-    benchmark.step.dependOn(&bootRun.step);
-    wasmLib.step.dependOn(&bootRun.step);
-    tests.step.dependOn(&bootRun.step);
-    testsPrty.step.dependOn(&bootRun.step);
+    const image = b.addExecutable(.{
+        .name = "heap-image",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("heap-image.zig"),
+            .target = standardTarget,
+            .optimize = optimize,
+        }),
+    });
+    image.root_module.linkLibrary(nanoarrow);
+    b.step("image-build", "Build the heap export experiment").dependOn(&b.addInstallArtifact(image, .{}).step);
+
+    // Use one boot image. The browser ABI exposes writable column pointers.
+    configureHeap(b, boot, .soa);
+    configureHeap(b, wasmLib, .soa);
+    for ([_]*std.Build.Step.Compile{ exe, benchmark, image, tests, testsPrty, testsArrow }) |artifact|
+        configureHeap(b, artifact, layout);
+
+    if (!(b.option(bool, "reuse-boot", "Reuse existing boot.core for controlled comparisons") orelse false)) {
+        for ([_]*std.Build.Step.Compile{ exe, benchmark, image, wasmLib, tests, testsPrty }) |artifact|
+            artifact.step.dependOn(&bootRun.step);
+    }
 
     b.installArtifact(exe);
     //    b.installArtifact(wasmExe);
@@ -215,6 +243,9 @@ pub fn build(b: *std.Build) void {
     const testStep = b.step("test", "Run unit tests");
     testStep.dependOn(&tests.step);
     testStep.dependOn(&testsArrowRun.step);
+    // Several Lisp tests write to stdout, which conflicts with Zig's test protocol.
+    const installTests = b.addInstallArtifact(tests, .{ .dest_sub_path = "heap-tests" });
+    b.step("heap-test-build", "Install the standalone evaluator tests").dependOn(&installTests.step);
 
     const testPrtyStep = b.step("test-prty", "Run tests for Prty");
     testPrtyStep.dependOn(&testsPrty.step);
@@ -244,4 +275,15 @@ pub fn build(b: *std.Build) void {
         "Build the evaluator benchmark executable",
     );
     benchmarkBuildStep.dependOn(&installBenchmark.step);
+
+    const micro = b.addExecutable(.{
+        .name = "heap-bench",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("heap-bench.zig"),
+            .target = standardTarget,
+            .optimize = optimize,
+        }),
+    });
+    configureHeap(b, micro, layout);
+    b.step("micro-build", "Build heap experiments").dependOn(&b.addInstallArtifact(micro, .{}).step);
 }

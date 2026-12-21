@@ -1,0 +1,25 @@
+{"layout": "soa", "file": "pipeline.arrow", "bytes": 2687646, "sha256": "b2ecd9cbbe9b28c957f5c6aad42c716c6a499efcee8afb8d614274f92446bd12"}
+{"layout": "soa", "file": "pipeline.tape", "bytes": 2678037, "sha256": "9e5f123375f30e80781b3a1f7f3798b9b428bfdaf1e9786b7592ce4ff0afbbc8"}
+{"layout": "soa", "file": "edited.tape", "bytes": 2678037, "sha256": "f3c39d6b6e51d15d14ac613d7331b33a240fd30e109b4c8b8efa9d0c93733e9e"}
+{"layout": "soa", "file": "live.tape", "bytes": 56481, "sha256": "0cb08bc29703a2c9302251ce54001385bf5887c140d2383338168d86474e9e2f"}
+{"layout": "soa", "file": "recopied.tape", "bytes": 56481, "sha256": "b0ac2e1c36c1a05cce130897f03dc5e18fdc7b39e42a4ad0a4766e41feb63397"}
+{"layout": "aos", "file": "pipeline.arrow", "bytes": 2687646, "sha256": "b2ecd9cbbe9b28c957f5c6aad42c716c6a499efcee8afb8d614274f92446bd12"}
+{"layout": "aos", "file": "pipeline.tape", "bytes": 2678037, "sha256": "9e5f123375f30e80781b3a1f7f3798b9b428bfdaf1e9786b7592ce4ff0afbbc8"}
+{"layout": "aos", "file": "edited.tape", "bytes": 2678037, "sha256": "f3c39d6b6e51d15d14ac613d7331b33a240fd30e109b4c8b8efa9d0c93733e9e"}
+{"layout": "aos", "file": "live.tape", "bytes": 56481, "sha256": "0cb08bc29703a2c9302251ce54001385bf5887c140d2383338168d86474e9e2f"}
+{"layout": "aos", "file": "recopied.tape", "bytes": 56481, "sha256": "b0ac2e1c36c1a05cce130897f03dc5e18fdc7b39e42a4ad0a4766e41feb63397"}
+{"layout": "frames", "file": "pipeline.arrow", "bytes": 2687646, "sha256": "b2ecd9cbbe9b28c957f5c6aad42c716c6a499efcee8afb8d614274f92446bd12"}
+{"layout": "frames", "file": "pipeline.tape", "bytes": 2678037, "sha256": "9e5f123375f30e80781b3a1f7f3798b9b428bfdaf1e9786b7592ce4ff0afbbc8"}
+{"layout": "frames", "file": "edited.tape", "bytes": 2678037, "sha256": "f3c39d6b6e51d15d14ac613d7331b33a240fd30e109b4c8b8efa9d0c93733e9e"}
+{"layout": "frames", "file": "live.tape", "bytes": 56481, "sha256": "0cb08bc29703a2c9302251ce54001385bf5887c140d2383338168d86474e9e2f"}
+{"layout": "frames", "file": "recopied.tape", "bytes": 56481, "sha256": "b0ac2e1c36c1a05cce130897f03dc5e18fdc7b39e42a4ad0a4766e41feb63397"}
+{"layout": "flat", "file": "pipeline.arrow", "bytes": 2687646, "sha256": "b2ecd9cbbe9b28c957f5c6aad42c716c6a499efcee8afb8d614274f92446bd12"}
+{"layout": "flat", "file": "pipeline.tape", "bytes": 2678037, "sha256": "9e5f123375f30e80781b3a1f7f3798b9b428bfdaf1e9786b7592ce4ff0afbbc8"}
+{"layout": "flat", "file": "edited.tape", "bytes": 2678037, "sha256": "f3c39d6b6e51d15d14ac613d7331b33a240fd30e109b4c8b8efa9d0c93733e9e"}
+{"layout": "flat", "file": "live.tape", "bytes": 56481, "sha256": "0cb08bc29703a2c9302251ce54001385bf5887c140d2383338168d86474e9e2f"}
+{"layout": "flat", "file": "recopied.tape", "bytes": 56481, "sha256": "b0ac2e1c36c1a05cce130897f03dc5e18fdc7b39e42a4ad0a4766e41feb63397"}
+{"symbols": 416, "frames": 63046, "top": [["NIL?", 9348], ["REDUCE-LOOP", 2328], ["REMOVE-IF", 1548], ["LENGTH-AUX", 804], ["REDUCE", 792]]}
+{"order": "columns", "source": "pipeline.tape", "target": "edited.tape", "bytes": 2678037, "zlib6": 507710, "changed_4B": 1971, "changed_64B": 1971, "changed_4096B": 63}
+{"order": "columns", "source": "live.tape", "target": "recopied.tape", "bytes": 56481, "zlib6": 20988, "changed_4B": 8702, "changed_64B": 684, "changed_4096B": 14}
+{"order": "rows", "source": "pipeline.tape", "target": "edited.tape", "bytes": 2678037, "zlib6": 657171, "changed_4B": 1971, "changed_64B": 1971, "changed_4096B": 309}
+{"order": "rows", "source": "live.tape", "target": "recopied.tape", "bytes": 56481, "zlib6": 22487, "changed_4B": 8702, "changed_64B": 751, "changed_4096B": 14}

@@ -50,7 +50,6 @@ const expectEqualStrings = std.testing.expectEqualStrings;
 
 const EnumArray = std.enums.EnumArray;
 
-const ref = Wisp.ref;
 const Ptr = Wisp.Ptr;
 
 pub const Rest = struct { arg: u32 };
@@ -148,7 +147,7 @@ test "ops" {
 pub fn load(heap: *Wisp.Heap) !void {
     inline for (jets, 0..) |jet, i| {
         const sym = try heap.intern(jet.txt, heap.base);
-        heap.col(.sym, .fun)[ref(sym)] = Wisp.Imm.make(.jet, i).word();
+        try heap.set(.sym, .fun, sym, Wisp.Imm.make(.jet, i).word());
     }
 }
 
@@ -157,6 +156,6 @@ pub fn loadWeb(heap: *Wisp.Heap) !void {
 
     inline for (jets[core_jet_count..], core_jet_count..) |jet, i| {
         const sym = try heap.intern(jet.txt, heap.base);
-        heap.col(.sym, .fun)[ref(sym)] = Wisp.Imm.make(.jet, i).word();
+        try heap.set(.sym, .fun, sym, Wisp.Imm.make(.jet, i).word());
     }
 }

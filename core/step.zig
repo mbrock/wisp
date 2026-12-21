@@ -1025,17 +1025,17 @@ pub fn evaluateUntilSpecificContinuation(
             // var timer = try std.time.Timer.start();
             // const s0 = heap.bytesize();
 
-            const gc_started = if (comptime Profile.enabled)
+            const gc_started = if (comptime Profile.time_gc)
                 Profile.beginGc(heap.cap, heap.bytesize())
             else
                 0;
             defer {
-                if (comptime Profile.enabled) Profile.leaveGc();
+                if (comptime Profile.time_gc) Profile.leaveGc();
             }
 
             var gc = try prepareToTidy(&step);
             try finishTidying(&step, &gc);
-            if (comptime Profile.enabled) {
+            if (comptime Profile.time_gc) {
                 Profile.finishGc(
                     heap.cap,
                     gc_started,
@@ -1098,6 +1098,15 @@ pub fn evaluate(heap: *Heap, run: *Run, limit: u32) !u32 {
 
 pub fn prepareToTidy(step: *Step) !Tidy {
     var gc = try Tidy.init(step.heap);
+    // At the end of a collection each scan cursor equals the live length.
+    // Mutator allocations leave these cursors alone until the next flip.
+    const root = @import("root");
+    if (comptime @hasDecl(root, "reserve_survivors") and root.reserve_survivors) {
+        inline for (Wisp.pointerTags) |tag| {
+            try gc.new.tab(tag).list.ensureTotalCapacity(gc.new.orb, gc.old.tab(tag).scan);
+        }
+        try gc.new.v32.list.ensureTotalCapacity(gc.new.orb, gc.old.v32.scan);
+    }
     try gc.root();
     try gc.move(&step.run.err);
     try gc.move(&step.run.env);

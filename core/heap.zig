@@ -158,15 +158,81 @@ pub fn Col(comptime tag: Tag) type {
     return Tab(tag).Field;
 }
 
+// Match MultiArrayList's growth, alignment and allocate-copy-free policy.
+// ArrayList would use a different growth factor and may remap in place.
+fn Storage(comptime T: type, comptime rows: bool) type {
+    return struct {
+        const Field = std.MultiArrayList(T).Field;
+        const fields = std.meta.fields(Field);
+
+        data: []T = &.{},
+        len: usize = 0,
+
+        // All Wisp fields are u32. The flat control uses the same backing
+        // allocation as rows, but addresses field j at j * capacity.
+        pub inline fn items(self: @This(), comptime field: Field) []u32 {
+            comptime std.debug.assert(!rows and @sizeOf(T) == 4 * fields.len);
+            const words: [*]u32 = @ptrCast(self.data.ptr);
+            return (words + self.data.len * @intFromEnum(field))[0..self.len];
+        }
+
+        pub fn ensureTotalCapacity(self: *@This(), orb: Orb, minimum: usize) !void {
+            if (self.data.len >= minimum) return;
+            const data = try orb.alloc(T, std.MultiArrayList(T).growCapacity(minimum));
+            const next = @This(){ .data = data, .len = self.len };
+            if (rows) {
+                @memcpy(data[0..self.len], self.data[0..self.len]);
+            } else inline for (fields) |f| {
+                const field: Field = @enumFromInt(f.value);
+                @memcpy(next.items(field), self.items(field));
+            }
+            orb.free(self.data);
+            self.* = next;
+        }
+
+        pub fn append(self: *@This(), orb: Orb, value: T) !void {
+            try self.ensureTotalCapacity(orb, self.len + 1);
+            self.len += 1;
+            self.set(self.len - 1, value);
+        }
+
+        pub fn get(self: @This(), i: usize) T {
+            if (rows) return self.data[0..self.len][i];
+            var value: T = undefined;
+            inline for (fields) |f| @field(value, f.name) = self.items(@enumFromInt(f.value))[i];
+            return value;
+        }
+
+        pub fn set(self: @This(), i: usize, value: T) void {
+            if (rows) {
+                self.data[0..self.len][i] = value;
+            } else inline for (fields) |f| {
+                self.items(@enumFromInt(f.value))[i] = @field(value, f.name);
+            }
+        }
+
+        pub fn deinit(self: *@This(), orb: Orb) void {
+            orb.free(self.data);
+            self.* = undefined;
+        }
+    };
+}
+
 pub fn Tab(comptime tag: Tag) type {
     return struct {
         const This = @This();
-        const prefix: u32 = @intFromEnum(tag) << (32 - 5);
+        const layout = @import("heap_options").layout;
+        pub const rows = switch (layout) {
+            .soa, .flat => false,
+            .aos => true,
+            .frames => tag == .ktx,
+        };
+        const custom = rows or layout == .flat;
 
         pub const Field = std.MultiArrayList(Row(tag)).Field;
 
         scan: Ptr.Idx = 0,
-        list: std.MultiArrayList(Row(tag)) = .{},
+        list: if (custom) Storage(Row(tag), rows) else std.MultiArrayList(Row(tag)) = .{},
 
         pub fn new(tab: *This, orb: Orb, era: Era, row: Row(tag)) !u32 {
             const len = tab.list.len;
@@ -201,11 +267,20 @@ pub fn Tab(comptime tag: Tag) type {
             return tab.list.items(c);
         }
 
-        pub fn flip(tab: This, orb: Orb) !This {
-            return This{
-                .era = tab.era.flip(),
-                .list = try tab.list.clone(orb),
-            };
+        pub inline fn cell(tab: This, comptime c: Field, i: usize) *u32 {
+            if (rows) return &@field(tab.list.data[0..tab.list.len][i], @tagName(c));
+            return &tab.col(c)[i];
+        }
+
+        pub fn capacity(tab: This) usize {
+            return if (custom) tab.list.data.len else tab.list.capacity;
+        }
+
+        pub fn columnView(tab: This, arena: Orb, comptime c: Field) ![]const u32 {
+            if (!rows) return tab.col(c);
+            const values = try arena.alloc(u32, tab.list.len);
+            for (values, 0..) |*v, i| v.* = tab.cell(c, i).*;
+            return values;
         }
 
         pub fn bytesize(tab: This) usize {
@@ -476,7 +551,7 @@ pub const Heap = struct {
         if (Wisp.tagOf(p) != tag)
             try badPointerTag();
 
-        return heap.col(tag, c)[ref(p)];
+        return heap.tab(tag).cell(c, ref(p)).*;
     }
 
     pub fn getptr(
@@ -488,7 +563,7 @@ pub const Heap = struct {
         if (Wisp.tagOf(p) != tag)
             try badPointerTag();
 
-        return &(heap.col(tag, c)[ref(p)]);
+        return heap.tab(tag).cell(c, ref(p));
     }
 
     pub fn set(
@@ -501,7 +576,7 @@ pub const Heap = struct {
         if (Wisp.tagOf(p) != tag)
             try badPointerTag();
 
-        heap.col(tag, c)[ref(p)] = v;
+        heap.tab(tag).cell(c, ref(p)).* = v;
     }
 
     pub fn put(
@@ -600,13 +675,12 @@ pub const Heap = struct {
     }
 
     fn findSymbol(heap: *Heap, txt: []const u8, pkgptr: u32) !?u32 {
-        const symstrs = heap.vat.sym.list.items(.str);
         const pkg = try heap.row(.pkg, pkgptr);
         var duoptr = pkg.sym;
 
         while (duoptr != nil) {
             const duo = try heap.row(.duo, duoptr);
-            const strptr = symstrs[Ptr.from(duo.car).idx];
+            const strptr = heap.vat.sym.cell(.str, Ptr.from(duo.car).idx).*;
             if (std.mem.eql(u8, txt, try heap.v08slice(strptr))) {
                 return duo.car;
             } else {

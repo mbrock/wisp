@@ -4,8 +4,8 @@
 //
 // Zig describes the Vat with borrowed ArrowSchema and ArrowArray
 // trees. Nanoarrow consumes their standard C ABI through an
-// ArrowArrayStream and writes the Arrow IPC file. Heap buffers
-// remain owned by Wisp and are never copied into Arrow arrays.
+// ArrowArrayStream and writes the Arrow IPC file. Column buffers
+// are borrowed; experimental row tables gather into the export arena.
 
 const std = @import("std");
 
@@ -332,7 +332,8 @@ fn vat(
             arena,
             name,
             "I",
-            table.col(
+            try table.columnView(
+                arena,
                 @as(
                     Wisp.Col(tag),
                     @enumFromInt(index),

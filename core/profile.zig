@@ -15,6 +15,10 @@ pub const enabled: bool = if (@hasDecl(root, "wisp_profile"))
 else
     false;
 
+const metrics = @hasDecl(root, "heap_metrics") and root.heap_metrics;
+pub const time_gc = enabled or metrics;
+pub var pauses: [if (metrics) 4096 else 0]u64 = undefined;
+
 const histogram_len = 17;
 const tag_count = 32;
 
@@ -71,7 +75,7 @@ pub var stats: Stats = .{};
 var in_gc = false;
 
 pub inline fn reset() void {
-    if (enabled) {
+    if (time_gc) {
         stats = .{};
         in_gc = false;
     }
@@ -172,7 +176,7 @@ pub inline fn recordV32Words(words: usize) void {
 }
 
 pub inline fn beginGc(io: std.Io, bytes_before: usize) i96 {
-    if (!enabled) return 0;
+    if (!time_gc) return 0;
     in_gc = true;
     stats.gc_count += 1;
     stats.gc_bytes_before += bytes_before;
@@ -184,16 +188,18 @@ pub inline fn finishGc(
     started: i96,
     bytes_after: usize,
 ) void {
-    if (!enabled) return;
+    if (!time_gc) return;
     const elapsed =
         std.Io.Clock.awake.now(io).nanoseconds - started;
+    if (metrics and stats.gc_count <= pauses.len)
+        pauses[@intCast(stats.gc_count - 1)] = @intCast(elapsed);
     stats.gc_nanoseconds += @intCast(elapsed);
     stats.gc_bytes_after += bytes_after;
     in_gc = false;
 }
 
 pub inline fn leaveGc() void {
-    if (enabled) in_gc = false;
+    if (time_gc) in_gc = false;
 }
 
 fn allocationCount(snapshot: Stats, comptime tag: Tag) u64 {

@@ -230,6 +230,14 @@ The resulting trace opens in Instruments.  On Linux, the older
 =etc/profile= script provides a starting point for recording with
 =perf=.
 
+** Heap layout study
+
+The [[file:benchmarks/heap/README.md][heap study]] compares Wisp's columnar tables with typed rows,
+directly addressed columns, and a row layout for continuations
+alone.  It includes [[file:benchmarks/heap/REPRODUCE.md][build and measurement instructions]], native and
+Wasm results, and the raw measurements.  The default remains
+=-Dlayout=soa=.
+
 ** Cross-language sweep
 
 Run the Gabriel workloads in Wisp, Python, Ruby, Tcl, JavaScript,

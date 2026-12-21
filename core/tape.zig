@@ -111,11 +111,16 @@ pub fn write(
             comptime std.meta.fieldNames(Wisp.Row(tag)),
             0..,
         ) |_, j| {
-            const col = tab.col(@as(
-                Wisp.Col(tag),
-                @enumFromInt(j),
-            ));
-            try writer.writeAll(std.mem.sliceAsBytes(col));
+            const c: Wisp.Col(tag) = @enumFromInt(j);
+            if (Wisp.Tab(tag).rows) {
+                var buf: [1024]u32 = undefined;
+                var first: usize = 0;
+                while (first < tab.list.len) : (first += buf.len) {
+                    const chunk = buf[0..@min(buf.len, tab.list.len - first)];
+                    for (chunk, 0..) |*v, i| v.* = tab.cell(c, first + i).*;
+                    try writer.writeAll(std.mem.sliceAsBytes(chunk));
+                }
+            } else try writer.writeAll(std.mem.sliceAsBytes(tab.col(c)));
         }
     }
 
@@ -214,18 +219,19 @@ pub fn loadFromMemory(orb: Wisp.Orb, cap: std.Io, bytes: []const u8) !Wisp.Heap 
         tab.list.len = cnt;
 
         inline for (comptime std.meta.fieldNames(Wisp.Row(tag)), 0..) |_, j| {
-            const col = tab.col(@as(Wisp.Col(tag), @enumFromInt(j)));
-            if (col.len > 0) {
-                try reader.readSliceAll(
-                    @as([*]u8, @ptrCast(col.ptr))[0 .. col.len * 4],
-                );
-            }
+            const c: Wisp.Col(tag) = @enumFromInt(j);
+            if (Wisp.Tab(tag).rows) {
+                const bytes_in = try reader.take(cnt * 4);
+                const words = std.mem.bytesAsSlice(u32, bytes_in);
+                for (words, 0..) |v, i| tab.cell(c, i).* = v;
+            } else try reader.readSliceAll(std.mem.sliceAsBytes(tab.col(c)));
         }
     }
 
     {
         // find packages and put them in the package map
-        for (heap.tab(.pkg).col(.nam), 0..) |pkgname, i| {
+        for (0..heap.tab(.pkg).list.len) |i| {
+            const pkgname = heap.tab(.pkg).cell(.nam, i).*;
             const str = try orb.dupe(u8, try heap.v08slice(pkgname));
             try heap.pkgmap.putNoClobber(
                 orb,
@@ -318,6 +324,33 @@ test "in-memory tape preserves pinned values" {
 
     try testing.expectEqual(@as(u27, 2), clone.nextPinId);
     try testing.expectEqual(value, clone.pins.get(1).?);
+}
+
+test "tape stores complete columns across buffer boundaries in every heap layout" {
+    const testing = std.testing;
+    var heap = try Wisp.Heap.init(testing.allocator, testing.io, .e0);
+    defer heap.deinit();
+    if (heap.v08.items.len % 4 == 0) _ = try heap.newv08("x");
+    const first = heap.vat.duo.list.len;
+    var last = Wisp.nil;
+    for (0..1025) |i| last = try heap.cons(@intCast(i + 7), @intCast(3000 - i));
+
+    const bytes = try heap.orb.alloc(u8, byteSize(&heap));
+    defer heap.orb.free(bytes);
+    _ = try writeToMemory(&heap, bytes);
+    // Pairs are the first table on tape. Check the wire format independently
+    // of the reader so a symmetric transposition bug cannot pass a round trip.
+    const offset = @sizeOf(Header) + heap.v08.items.len + 4 * heap.v32.list.items.len;
+    const n = heap.vat.duo.list.len;
+    const pairs = std.mem.bytesAsSlice(u32, bytes[offset..][0 .. 8 * n]);
+    for (0..1025) |i| {
+        try testing.expectEqual(i + 7, pairs[first + i]);
+        try testing.expectEqual(3000 - i, pairs[n + first + i]);
+    }
+    var clone = try loadFromMemory(heap.orb, testing.io, bytes);
+    defer clone.deinit();
+    try testing.expectEqual(@as(u32, 1031), try clone.get(.duo, .car, last));
+    try testing.expectEqual(@as(u32, 1976), try clone.get(.duo, .cdr, last));
 }
 
 test "tapes with the pre-segmentation layout are rejected before loading tables" {

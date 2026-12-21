@@ -12,6 +12,8 @@ const Step = @import("./step.zig");
 const Wisp = @import("./wisp.zig");
 
 pub const wisp_profile = build_options.semantic_profile;
+pub const heap_metrics = build_options.heap_metrics;
+pub const reserve_survivors = build_options.reserve_survivors;
 
 const program_source = @embedFile("lisp/benchmarks.wisp");
 const repo_source = @embedFile("lisp/repo-benchmarks.wisp");
@@ -46,6 +48,16 @@ const Case = struct {
 };
 
 const cases = [_]Case{
+    .{
+        .name = "make-closure",
+        .entry = "%MAKE-CLOSURE",
+        .arguments = "",
+        .setup =
+        \\(defun %make-closure (count)
+        \\  (let ((f (fn (x) (+ x count))))
+        \\    (if (eq? (call f 1) 2) 0 (%make-closure (- count 1)))))
+        ,
+    },
     .{
         .name = "call-1",
         .entry = "%BENCH-CALL-1",
@@ -388,6 +400,28 @@ fn runCase(
     const snapshot = Profile.stats;
     const heap_bytes_end = heap.bytesize();
 
+    if (heap_metrics) {
+        if (snapshot.gc_count > Profile.pauses.len) return error.TooManyPauses;
+        const Tape = @import("tape.zig");
+        const tape = try allocator.alloc(u8, Tape.byteSize(&heap));
+        defer allocator.free(tape);
+        _ = try Tape.writeToMemory(&heap, tape);
+        var capacity = heap.v08.capacity + heap.v32.list.capacity * 4;
+        inline for (Wisp.pointerTags) |tag|
+            capacity += heap.tab(tag).capacity() * @sizeOf(Wisp.Row(tag));
+        try writer.print("{{\"benchmark\":\"{s}\",\"iterations\":{d},\"elapsed_ns\":{d}," ++
+            "\"heap_start\":{d},\"heap_end\":{d},\"reserved\":{d},\"tape\":\"{x}\"," ++
+            "\"result\":{d},\"before\":{d},\"after\":{d},\"pauses\":[", .{
+            case.name,                     iterations, elapsed,                  heap_bytes_start,        heap_bytes_end, capacity,
+            std.hash.Wyhash.hash(0, tape), result,     snapshot.gc_bytes_before, snapshot.gc_bytes_after,
+        });
+        for (Profile.pauses[0..@intCast(snapshot.gc_count)], 0..) |ns, i| {
+            if (i > 0) try writer.writeByte(',');
+            try writer.print("{d}", .{ns});
+        }
+        try writer.writeAll("]}\n");
+    }
+
     var checked_result = result;
     try heap.roots.append(heap.orb, &checked_result);
     defer _ = heap.roots.pop();
@@ -431,7 +465,7 @@ fn runCase(
         },
     }
 
-    try Profile.writeJson(
+    if (!heap_metrics) try Profile.writeJson(
         writer,
         snapshot,
         case.name,
@@ -456,7 +490,7 @@ pub fn main(init: std.process.Init) !void {
     const warmup_text = args.next();
 
     var stdout_buffer: [4096]u8 = undefined;
-    var stdout_writer = std.Io.File.stdout().writer(
+    var stdout_writer = std.Io.File.stdout().writerStreaming(
         init.io,
         &stdout_buffer,
     );

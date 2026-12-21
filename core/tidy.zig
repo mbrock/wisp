@@ -158,18 +158,19 @@ fn push(tidy: *Tidy, comptime tag: Tag, x: u32) !u32 {
     const ptr = Ptr.from(x);
     if (ptr.era == tidy.new.era) return x;
 
-    var c0 = tidy.old.col(tag, @enumFromInt(0));
-    var c1 = tidy.old.col(tag, @enumFromInt(1));
+    const tab = tidy.old.tab(tag);
+    const c0 = tab.cell(@enumFromInt(0), ptr.idx);
+    const c1 = tab.cell(@enumFromInt(1), ptr.idx);
 
-    if (c0[ptr.idx] == Wisp.zap) return c1[ptr.idx];
+    if (c0.* == Wisp.zap) return c1.*;
 
     const new = if (tag == .v32)
         try tidy.new.newv32(try tidy.old.v32slice(x))
     else
         try tidy.new.new(tag, try tidy.old.row(tag, x));
 
-    c0[ptr.idx] = Wisp.zap;
-    c1[ptr.idx] = new;
+    c0.* = Wisp.zap;
+    c1.* = new;
 
     return new;
 }
@@ -225,8 +226,9 @@ fn pull(tidy: *Tidy, comptime tag: Tag) !void {
 fn drag(tidy: *Tidy, comptime tag: Tag, tab: *Tab(tag), i: Ptr.Idx) !void {
     inline for (comptime std.meta.fieldNames(Col(tag)), 0..) |_, j| {
         const col: Col(tag) = @enumFromInt(j);
-        const new = try tidy.copy(tab.list.items(col)[i]);
-        tab.list.items(col)[i] = new;
+        // Copy can grow this same table. Reacquire the cell afterwards.
+        const new = try tidy.copy(tab.cell(col, i).*);
+        tab.cell(col, i).* = new;
     }
 }
 
