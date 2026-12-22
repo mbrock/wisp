@@ -81,6 +81,8 @@ export class Wisp {
   }
 
   getVector(ptr, len) {
+    // Zig can use a sentinel pointer for an empty argument slice.
+    if (len === 0) return [];
     let buffer = new Uint32Array(this.api.memory.buffer, ptr, len);
     return [].slice.call(Array.from(buffer)).map((x) => x >>> 0);
   }

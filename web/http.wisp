@@ -113,20 +113,23 @@
         (t
          (send! 'route-mismatch (list pattern parts acc)))))))
 
+;; The prompt closes over parameters, so the VM can run the
+;; whole mismatch path without publishing a LET environment.
+(defun %try-route (pattern handler parts)
+  (handle
+      (let ((bindings (match-route pattern parts ())))
+        (send! :respond (returning *response*
+                          (apply handler bindings))))
+    (route-mismatch (v k) nil)))
+
 (defun route-request ()
   (print 'request)
   (let* ((parts (parse-request)))
     (print `(request ,parts))
     (for-each *routes*
       (fn (route)
-        (let ((pattern (head route))
-              (handler (second route)))
-          (handle
-              (let* ((bindings (match-route pattern parts ())))
-                (send! :respond (returning *response*
-                                  (apply handler bindings))))
-            (route-mismatch (v k) nil)))))
-    (response 404 nil "no route")))
+        (%try-route (head route) (second route) parts)))
+    (send! :respond (response 404 nil "no route"))))
 
 (defun request-accept-types ()
   (split-string (or (request-header *request* "accept") "text/plain") ", "))
