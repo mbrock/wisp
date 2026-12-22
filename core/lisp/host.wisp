@@ -41,8 +41,8 @@
     (fn ()
       (binding ((*request* request) (*response* (response 200 nil))
                 (*timer* token) (*assets* assets))
-        (vector :done token
-          (try
-            (handle (route-request) (:respond (v k) v))
-            (catch (e k) (response 500 nil "Internal Server Error"))))))
+        (try
+          (vector :done token
+            (handle (route-request) (:respond (v k) v)))
+          (catch (e k) (vector :failed token e)))))
     #'%park))

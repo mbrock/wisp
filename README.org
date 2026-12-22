@@ -326,6 +326,7 @@ core/zig-out/bin/wisp serve 8767 app.wisp home=web/index.html
 Try =/hello/world= or =/=. The launcher opens only the files you name.
 While one request waits for a timer or file, the same image can run
 another route. Use trusted code: a CPU loop can still block the image.
+Errors and =print= output go to stderr.
 See [[file:HOST.md][the host notes]] for limits, tests and measurements.
 
 * Browser development

@@ -2,6 +2,7 @@
 const std = @import("std");
 const W = @import("wisp.zig");
 const Step = @import("step.zig");
+const Dump = @import("sexp-dump.zig");
 const Host = @This();
 const Allocator = std.mem.Allocator;
 const Header = std.http.Header;
@@ -26,6 +27,12 @@ pub const Response = struct {
     status: std.http.Status,
     headers: []const Header = &.{},
     body: []const u8 = "",
+    /// Why the application failed, for the log. Never sent to the client.
+    failure: ?[]const u8 = null,
+
+    pub fn failed(reason: []const u8) Response {
+        return .{ .status = .internal_server_error, .body = "Internal Server Error", .failure = reason };
+    }
 };
 
 pub const Ticket = struct { epoch: u64, slot: usize, generation: u64 };
@@ -50,7 +57,7 @@ const Slot = struct {
 
 // Keep identities and both halves of each wait in stable, traced storage.
 // The scheduler must stay at its init address until the heap is destroyed.
-const Root = enum(usize) { assets, entry, WAIT, DONE, SLEEP, @"READ-ASSET" };
+const Root = enum(usize) { assets, entry, WAIT, DONE, FAILED, SLEEP, @"READ-ASSET" };
 const fixed = std.meta.fields(Root).len;
 heap: W.Heap,
 epoch: u64,
@@ -63,14 +70,21 @@ pub fn init(self: *Host, gpa: Allocator, io: std.Io, epoch: u64, names: []const 
     const h = &self.heap;
     errdefer h.deinit();
     h.service_roots = &self.roots;
-    // DEFUN prints every definition in a normal REPL. A service has no stdout.
-    _ = try h.load("(set-symbol-function! 'print (fn (x &optional stream) x))");
+    // A service has no stdout, so PRINT and WRITE go to stderr. DEFUN prints
+    // every definition, so keep PRINT quiet until the application has loaded.
+    _ = try h.load(
+        \\(do (set-symbol-value! '*standard-output* :stderr)
+        \\    (set-symbol-value! '%print #'print)
+        \\    (set-symbol-value! '%quiet-print (fn (x &optional stream) x))
+        \\    (set-symbol-function! 'print %quiet-print))
+    );
     _ = try h.load(@embedFile("lisp/routes.wisp"));
     _ = try h.load(@embedFile("lisp/host.wisp"));
     _ = try h.load(app);
+    _ = try h.load("(when (eq? #'print %quiet-print) (set-symbol-function! 'print %print))");
     self.roots[@intFromEnum(Root.assets)] = try h.cons(nil, nil);
     self.roots[@intFromEnum(Root.entry)] = try h.intern("%SERVE-REQUEST", h.base);
-    inline for (.{ Root.WAIT, Root.DONE, Root.SLEEP, Root.@"READ-ASSET" }) |key|
+    inline for (.{ Root.WAIT, Root.DONE, Root.FAILED, Root.SLEEP, Root.@"READ-ASSET" }) |key|
         self.roots[@intFromEnum(key)] = try h.intern(@tagName(key), h.keywordPackage);
 }
 
@@ -182,6 +196,8 @@ pub fn turn(self: *Host, arena: Allocator, now: i64, event: Event) !Command {
     const v = try h.v32view(result);
     if (v.len == 3 and v[0] == self.root(.DONE) and v[1] == values[0])
         return .{ .reply = try snapshot(h, arena, v[2]) };
+    if (v.len == 3 and v[0] == self.root(.FAILED) and v[1] == values[0])
+        return .{ .reply = .failed(try describe(h, arena, v[2])) };
     if (v.len != 4 or v[0] != self.root(.WAIT) or W.tagOf(v[2]) != .fun or W.tagOf(v[3]) != .fun)
         return error.BadResult;
     const op = try self.operation(v[1], values[0], now);
@@ -198,6 +214,16 @@ pub fn validHeader(header: Header) bool {
     }
     for (header.value) |c| if ((c < 32 and c != '\t') or c == 127) return false;
     return true;
+}
+
+/// A condition can be huge or cyclic, so stop at the end of the buffer.
+fn describe(h: *W.Heap, arena: Allocator, condition: u32) ![]const u8 {
+    var out = std.Io.Writer.fixed(try arena.alloc(u8, 1024));
+    Dump.dump(h, &out, condition) catch |err| switch (err) {
+        error.WriteFailed => return std.fmt.allocPrint(arena, "{s}...", .{out.buffered()}),
+        else => return err,
+    };
+    return out.buffered();
 }
 
 fn popString(h: *W.Heap, list: *u32) ![]const u8 {

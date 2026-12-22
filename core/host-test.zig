@@ -75,3 +75,21 @@ test "host: expired and disconnected requests cannot reach a reused slot" {
     try t.expectEqual(.not_found, (try host.turn(a, 0, start(0, "/missing"))).reply.status);
     for (host.roots[host.roots.len - 3 * Host.capacity ..]) |word| try t.expectEqual(W.nil, word);
 }
+
+test "host: a failure describes even a cyclic condition for the log only" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var host: Host = undefined;
+    try host.init(t.allocator, t.io, 4, &.{},
+        \\(defroute ("GET" "cycle") (let ((x (vector 1))) (vector-set! x 0 x) (error 'cyclic x)))
+        \\(defroute ("GET" "ok") (set-response-body! "ok"))
+    );
+    defer host.heap.deinit();
+    const cyclic = (try host.turn(a, 0, start(0, "/cycle"))).reply;
+    try t.expect(std.mem.startsWith(u8, cyclic.failure.?, "(CYCLIC #<#<#<"));
+    try t.expectEqualStrings("Internal Server Error", cyclic.body);
+    const ok = (try host.turn(a, 0, start(0, "/ok"))).reply;
+    try t.expectEqualStrings("ok", ok.body);
+    try t.expectEqual(null, ok.failure);
+}

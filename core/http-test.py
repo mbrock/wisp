@@ -30,6 +30,8 @@ APP = '''
 (defroute ("GET" "empty") (set-response-status! 204))
 (defroute ("POST" "empty") (set-response-status! 204))
 (defroute ("GET" "bad") (add-header! "Content-Length" "100"))
+(defroute ("GET" "print") (print (list "printed" 1)) (set-response-body! "ok"))
+(defroute ("GET" "broken") (no-such-function "a\nb"))
 '''
 
 
@@ -71,7 +73,8 @@ def check(addr, data, stack):
     fast.request('HEAD', '/file')
     assert int(receive(fast, 200, b'').getheader('content-length')) == len(data)
     for path, status, body in [('/missing', 404, b'no route'), ('/denied', 500, b'Internal Server Error'),
-                               ('/bad', 500, b'Internal Server Error'), ('/file', 200, data)]:
+                               ('/bad', 500, b'Internal Server Error'), ('/print', 200, b'ok'),
+                               ('/broken?secret', 500, b'Internal Server Error'), ('/file', 200, data)]:
         fast.request('GET', path)
         receive(fast, status, body)
         assert fast.sock is original
@@ -152,6 +155,10 @@ with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
             raise
         reader.join()
         assert server.returncode == 0 and 'leaked' not in ''.join(log), ''.join(log[-50:])
+    text = ''.join(log)
+    for line in ['("printed" 1)', 'GET /broken: ', 'GET /bad: BadHeader']:
+        assert line in text, (line, text)
+    assert 'NO-SUCH-FUNCTION' in text and 'secret' not in text, text
 
     # Clients still held connections, so the port is in TIME_WAIT. A restart
     # must succeed, but never alongside a live server.

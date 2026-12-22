@@ -119,7 +119,7 @@ pub const Op = struct {
 };
 
 fn ambient(name: []const u8) bool {
-    for ([_][]const u8{ "LOAD", "SAVE", "READ-LINE", "READ-FROM-STDIN", "READ-BYTES", "PRINT", "WRITE", "WRITE-ERROR", "WTF", "DEBUGGER" }) |op| {
+    for ([_][]const u8{ "LOAD", "SAVE", "READ-LINE", "READ-FROM-STDIN", "READ-BYTES", "PRINT", "WRITE", "WTF", "DEBUGGER" }) |op| {
         if (std.mem.eql(u8, name, op)) return true;
     }
     return false;

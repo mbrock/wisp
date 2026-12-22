@@ -56,10 +56,8 @@ const Driver = struct {
                     .complete => |*c| c.outcome = .disconnect,
                 }
             }
-            ex.command = host.turn(ex.arena, now(d.io), ex.event) catch |err| blk: {
-                std.log.warn("Wisp request: {s}", .{@errorName(err)});
-                break :blk .{ .reply = .{ .status = .internal_server_error, .body = "Internal Server Error" } };
-            };
+            ex.command = host.turn(ex.arena, now(d.io), ex.event) catch |err|
+                .{ .reply = .failed(@errorName(err)) };
         } else |_| {}
     }
 
@@ -130,6 +128,10 @@ const Driver = struct {
                 const outcome = d.perform(stream, wait.op, deadline, scratch.allocator());
                 command = d.exchange(a, .{ .complete = .{ .ticket = wait.ticket, .outcome = outcome } });
             }
+            if (command == .reply) if (command.reply.failure) |failure| {
+                // Error text can hold request bytes. Keep each entry on one line.
+                std.log.warn("{s} {s}: {f}", .{ request.method, request.path, std.ascii.hexEscape(failure, .lower) });
+            };
             if (command == .drop or stopping.load(.acquire)) return;
             if (now(d.io) >= deadline) return reject(server.out, .gateway_timeout);
             const reply = command.reply;

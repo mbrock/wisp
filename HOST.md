@@ -6,7 +6,7 @@ Run `make dev-native` for the playground on loopback port 8767. For a standalone
 
 ## What runs today
 
-The [scheduler](core/host.zig) takes a monotonic timestamp and one admission or completion per turn. It returns `wait`, `reply` or `drop`. The [Wisp adapter](core/lisp/host.wisp) captures the request bindings and both continuations inside the host prompt. A wait gets a private ticket and traced roots. The owner validates the operation and consumes that ticket once, even when Lisp can replay its own control state. `(:host-error :denied)` and other operation failures go back through `raise`. An unhandled error becomes a 500. Reply bytes belong to the worker before the next turn starts.
+The [scheduler](core/host.zig) takes a monotonic timestamp and one admission or completion per turn. It returns `wait`, `reply` or `drop`. The [Wisp adapter](core/lisp/host.wisp) captures the request bindings and both continuations inside the host prompt. A wait gets a private ticket and traced roots. The owner validates the operation and consumes that ticket once, even when Lisp can replay its own control state. `(:host-error :denied)` and other operation failures go back through `raise`. An unhandled error becomes a 500, and stderr gets the method, path and condition. Reply bytes belong to the worker before the next turn starts.
 
 The [driver](core/http.zig) runs one owner and 32 connection workers. Each worker performs its own positional reads and timer waits. This avoids a second pool that could starve behind 32 waiting connections. Each worker has at most one queued event. Idle keep-alives occupy workers too. Excess connections close before admission. The supervisor interrupts sockets and joins workers before stopping the owner on SIGINT or SIGTERM.
 
@@ -16,15 +16,16 @@ The [driver](core/http.zig) runs one owner and 32 connection workers. Each worke
 | Body | Up to 1 MiB decoded from Content-Length or chunked framing on POST, PUT or PATCH. Both `request-text` and `request-body` return raw bytes. No charset conversion or decompression. |
 | Reply | At most 8 MiB, 64 fields and 16 KiB of application headers. Transport controls framing. HEAD suppresses bytes. 204, 205 and 304 require empty bodies. |
 | Time | 10 seconds to receive a head. 5 seconds from head receipt to reply decision, including upload. The supervisor interrupts stuck sockets one second later, polling every 50 ms. A timer can observe a hangup; a normal half-close can still receive a reply. A file read can finish before a disconnect becomes visible. |
+| Output | `print` and `write` go to stderr. `print` stays quiet while the application loads. |
 
-Use trusted applications and local files. Service heaps gate ambient file and stdio primitives, including indirect calls, but are not a security sandbox. A CPU loop can monopolize the owner. A stuck filesystem call can hold a worker and delay shutdown. The limits above do not bound Lisp allocation or preempt execution.
+Use trusted applications and local files. Service heaps gate ambient file and stdio primitives except writes to stderr, including indirect calls, but are not a security sandbox. A CPU loop can monopolize the owner. A stuck filesystem call can hold a worker and delay shutdown. The limits above do not bound Lisp allocation or preempt execution.
 
 ```sh
 zig build --build-file core/build.zig native test-host -Dbytecode -Doptimize=ReleaseFast
 python3 core/http-test.py
 ```
 
-Omit `-Dbytecode` for source. [Scheduler tests](core/host-test.zig) interleave requests, edit a live route, collect, reject stale completions and check request roots. The [socket test](core/http-test.py) checks concurrent service, preopened file identity, binary uploads, framing limits, timeout, saturation, shutdown and restart on the same port. It starts and terminates its own child on a free port.
+Omit `-Dbytecode` for source. [Scheduler tests](core/host-test.zig) interleave requests, edit a live route, collect, reject stale completions and check request roots. The [socket test](core/http-test.py) checks concurrent service, preopened file identity, binary uploads, framing limits, timeout, saturation, error logs, shutdown and restart on the same port. It starts and terminates its own child on a free port.
 
 ## Design and remaining work
 
