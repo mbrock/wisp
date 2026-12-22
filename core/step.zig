@@ -517,6 +517,19 @@ fn writableFrame(step: *Step, frame: Row(.ktx)) !Row(.ktx) {
 const Ktx = struct {
     fn funargs(step: *Step, original: Row(.ktx)) !void {
         Profile.recordArgument();
+        // The last operand consumes the frame. A frozen prefix must stay
+        // reusable, but neither a heap copy nor a new frame will escape.
+        if (original.arg == nil and original.acc != nil and ref(step.run.way) < step.heap.frozen_ktx) {
+            const acc = try step.heap.v32view(original.acc);
+            const pos = acc[0];
+            if (pos + 1 >= acc.len) return error.BadContinuationArgumentIndex;
+            const args = try step.tmp.dupe(u32, acc[1..]);
+            defer step.tmp.free(args);
+            args[pos] = step.run.val;
+            step.run.env = original.env;
+            step.run.way = original.hop;
+            return step.callValues(original.fun, args);
+        }
         const ktx = if (original.acc == nil and original.arg == nil)
             original
         else
@@ -1554,7 +1567,12 @@ test "bytecode exit survives code disposal, GC, tape and two source resumes" {
         const result = (try Bytecode.enter(&cache, &step, worker, &.{0})).?;
         try std.testing.expect(result.exited);
     }
-    const pending = try heap.row(.ktx, run.way);
+    // The send targets a heap prompt. Its already evaluated operands are
+    // ready for the source jet; the caller below it must still be intact.
+    const send = try heap.row(.ktx, run.way);
+    try expectEqual(try evalString(&heap, "#'send-with-default!"), send.fun);
+    try expectEqual(nil, run.val);
+    const pending = try heap.row(.ktx, send.hop);
     try expectEqual(try evalString(&heap, "*old*"), pending.fun);
     try std.testing.expectEqualSlices(u32, &.{ 1, 1, nil, nil }, try heap.v32slice(pending.acc));
     try expectEqual(try Sexp.read(&heap, "pause"), try evaluate(&heap, &run, 1000));
@@ -1573,6 +1591,91 @@ test "bytecode exit survives code disposal, GC, tape and two source resumes" {
         \\            (gc)
         \\            (call *saved* 8))
         \\        (emit 1 2 3) (function-call-count #'work) (function-call-count *old*)))
+    );
+}
+
+test "bytecode aborts to the nearest prompt without publishing discarded segments" {
+    var heap = try newTestHeap();
+    defer heap.deinit();
+    const worker = try evalString(&heap,
+        \\(fn (x)
+        \\  (call-with-prompt 'stop
+        \\    (fn () (+ 10 (call-with-prompt 'stop
+        \\                   (fn () (+ 100 (send! 'stop x)))
+        \\                   (fn (v k) v))))
+        \\    (fn (v k) 1)))
+    );
+    var cache = Bytecode.Cache{ .arena = std.heap.ArenaAllocator.init(heap.orb) };
+    defer cache.arena.deinit();
+    var run = initRun(nil);
+    var step = Step{ .heap = &heap, .run = &run, .tmp = heap.orb };
+    // Count allocations without subtracting garbage from setup.
+    heap.inhibit_gc = true;
+    const before = heap.tab(.ktx).list.len;
+    const result = (try Bytecode.enter(&cache, &step, worker, &.{7})).?;
+    try std.testing.expect(!result.exited);
+    try expectEqual(@as(u32, 17), run.val);
+    try expectEqual(before, heap.tab(.ktx).list.len);
+}
+
+test "bytecode shares code across indirect calls but not bindings or call counts" {
+    var heap = try newTestHeap();
+    defer heap.deinit();
+    const worker = try evalString(&heap,
+        \\(do (defun reader (n f)
+        \\      (set! f (fn () n)) (set! n (+ n 1)) f)
+        \\    (defun read-one (f) (call f))
+        \\    (fn ()
+        \\      (let ((a (reader 4 nil)) (b (reader 8 nil)) (c (fn () 71)))
+        \\        (list (read-one a) (read-one b) (read-one c) (read-one a) a b c))))
+    );
+    var cache = Bytecode.Cache{ .arena = std.heap.ArenaAllocator.init(heap.orb) };
+    defer cache.arena.deinit();
+    var run = initRun(nil);
+    var step = Step{ .heap = &heap, .run = &run, .tmp = heap.orb };
+    const result = (try Bytecode.enter(&cache, &step, worker, &.{})).?;
+    try std.testing.expect(!result.exited);
+    var values = try step.scanListAlloc(run.val);
+    defer values.deinit(step.tmp);
+    try std.testing.expectEqualSlices(u32, &.{ 5, 9, 71, 5 }, values.items[0..4]);
+    for (values.items[4..], [_]u32{ 2, 1, 1 }) |fun, count| {
+        try expectEqual(count, try heap.get(.fun, .cnt, fun));
+    }
+}
+
+test "bytecode snapshots crossed prompts and shared closure state for multi-shot resume" {
+    var heap = try newTestHeap();
+    defer heap.deinit();
+    const worker = try evalString(&heap,
+        \\(do (defvar *captured* nil)
+        \\  (defun fill (m)
+        \\    (if (eq? m 0) (send-with-default! 'save 3 nil)
+        \\      (do (cons m m) (fill (- m 1)))))
+        \\  (fn (n)
+        \\    (call-with-prompt 'save
+        \\      (fn () (+ 100 (call-with-prompt 'inside
+        \\                      (fn () (send-with-default! 'inside
+        \\                               (+ n (+ (fill 256) n)) nil))
+        \\                      (fn (v k) (+ 10 v)))))
+        \\      (fn (v k) (list k (fn (x) (set! n x)))))))
+    );
+    var run = initRun(nil);
+    var step = Step{ .heap = &heap, .run = &run, .tmp = heap.orb };
+    // Force a moving collection while both guards and the suspended
+    // operand of the inner send are live.
+    heap.gc_budget = heap.allocated + 1024;
+    {
+        var cache = Bytecode.Cache{ .arena = std.heap.ArenaAllocator.init(heap.orb) };
+        defer cache.arena.deinit();
+        const result = (try Bytecode.enter(&cache, &step, worker, &.{5})).?;
+        try std.testing.expect(!result.exited);
+    }
+    try heap.set(.sym, .val, try Sexp.read(&heap, "*captured*"), run.val);
+    try Tidy.gc(&heap, &.{});
+    try expectEvalHeap(&heap, "(121 9 126)",
+        \\(list (call (head *captured*) 1)
+        \\      (call (head (tail *captured*)) 9)
+        \\      (call (head *captured*) 2))
     );
 }
 
@@ -1631,6 +1734,23 @@ test "bytecode primitive failure delivers the evaluated operands exactly once" {
     try expectEqual(heap.kwd.@"BUILTIN-FAILURE", condition[0]);
     try expectEqual(heap.kwd.@"FIXNUM-OVERFLOW", (try heap.v32slice(condition[2]))[0]);
     try expectEvalHeap(&heap, "2", "(function-call-count #'tick)");
+}
+
+test "bytecode scalar operands preserve evaluation order and nonadjacent slots on exit" {
+    var heap = try newTestHeap();
+    defer heap.deinit();
+    const worker = try evalString(&heap, "(fn (x y z) (list (+ x (set! x 4)) (+ z x)))");
+    var run = initRun(nil);
+    var step = Step{ .heap = &heap, .run = &run, .tmp = heap.orb };
+    var cache = Bytecode.Cache{ .arena = std.heap.ArenaAllocator.init(heap.orb) };
+    defer cache.arena.deinit();
+    const result = (try Bytecode.enter(&cache, &step, worker, &.{ 7, 8, 1073741823 })).?;
+    try std.testing.expect(result.exited);
+    try expectEqual(@as(u32, 4), run.val);
+    const add = try heap.row(.ktx, run.way);
+    const list = try heap.row(.ktx, add.hop);
+    try std.testing.expectEqualSlices(u32, &.{ 1, 1073741823, nil }, try heap.v32view(add.acc));
+    try std.testing.expectEqualSlices(u32, &.{ 1, 11, nil }, try heap.v32view(list.acc));
 }
 
 test "bytecode retains four singleton DO frames per iteration at capture" {
