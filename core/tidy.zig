@@ -206,7 +206,9 @@ fn pullV32(tidy: *Tidy) !void {
     var i = tab.scan;
 
     while (i < tab.list.items.len) : (i += 1) {
-        try tidy.move(&tab.list.items[i]);
+        // Copying a nested vector can relocate the word buffer.
+        const new = try tidy.copy(tab.list.items[i]);
+        tab.list.items[i] = new;
     }
 
     tab.scan = i;
@@ -253,6 +255,20 @@ test "garbage collection of conses" {
 
     try std.testing.expectEqual(heap.vat.duo.list.len, 1);
     try std.testing.expectEqual(cons, try heap.row(.duo, cons2));
+}
+
+test "collection updates nested vectors when the word buffer grows" {
+    var heap = try Heap.init(std.testing.allocator, std.testing.io, .e0);
+    defer heap.deinit();
+
+    const child = try heap.filledv32(1024, 42);
+    var parent = try heap.newv32(&.{child});
+    var roots = [_]*u32{&parent};
+    try gc(&heap, &roots);
+
+    const moved = (try heap.v32slice(parent))[0];
+    try std.testing.expectEqual(heap.era, Ptr.from(moved).era);
+    try std.testing.expectEqual(42, (try heap.v32slice(moved))[1023]);
 }
 
 test "garbage collection preserves the pin sequence" {
