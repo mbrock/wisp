@@ -350,9 +350,8 @@ pub const Heap = struct {
     nextPinId: u27 = 1,
 
     roots: std.ArrayList(*u32) = .empty,
-    // Borrowed from the service owner. Unlike public pins these cannot be
-    // released by Lisp or restored from a tape. Null for ordinary CLI heaps.
-    service_roots: ?[]u32 = null,
+    // Borrowed from the service owner. Null for ordinary CLI heaps.
+    service: ?*Service = null,
     // Host storage only. Never a tape field or a source of GC roots.
     code: if (compiled) ?*Bytecode.Cache else void = if (compiled) null else {},
 
@@ -369,6 +368,23 @@ pub const Heap = struct {
     const options = @import("heap_options");
     pub const compiled = @hasDecl(options, "bytecode") and options.bytecode;
     pub const nursery = if (@hasDecl(options, "nursery")) options.nursery else 0;
+
+    pub const Service = struct {
+        // Unlike public pins these cannot be released by Lisp or restored
+        // from a tape.
+        roots: []u32,
+        max_bytes: usize,
+        // Another thread publishes the time. Comparing it with the owner's
+        // private deadline means a late signal can only stop its own turn.
+        clock: std.atomic.Value(i64) = .init(0),
+        deadline: i64 = std.math.maxInt(i64),
+
+        pub inline fn check(service: *const Service) error{Interrupted}!void {
+            // Wasm has no services, and its baseline has no 64-bit atomics.
+            if (comptime @import("builtin").cpu.arch.isWasm()) return;
+            if (service.clock.load(.monotonic) >= service.deadline) return error.Interrupted;
+        }
+    };
 
     const Generation = struct {
         remembered: std.AutoArrayHashMapUnmanaged(u32, void) = .{},

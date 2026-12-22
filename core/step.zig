@@ -112,6 +112,8 @@ pub fn handleError(step: *Step, err: anyerror) !void {
     // The JS callback wrapper owns the original exception. Unwind normally
     // through Zig so the web jet guard, temporary roots and cache are freed.
     if (Wisp.browser and err == error.HostException) return err;
+    // The service owner is ending this turn. Lisp must not catch that.
+    if (err == error.Interrupted or err == error.HeapLimit) return err;
     const condition = try step.makeCondition(err);
     step.run.err = nil;
     try Jets.Funs.@"SEND-WITH-DEFAULT!"(step, step.heap.kwd.ERROR, condition, Wisp.nah);
@@ -866,7 +868,7 @@ fn invokeJet(step: *Step, jet: u32, arg: u32, rev: bool) !void {
 fn invokeJetValues(step: *Step, jet: u32, args: []u32) !void {
     const idx = Wisp.Imm.from(jet).idx;
     const def = Jets.jets[idx];
-    if (def.ambient and step.heap.service_roots != null) return error.AccessDenied;
+    if (def.ambient and step.heap.service != null) return error.AccessDenied;
     // JS can synchronously call Wisp with an outer run and borrowed words
     // still on the stack. Ordinary top-level event handlers can collect.
     const web = Wisp.browser and idx >= Jets.core_jet_count;
@@ -1046,6 +1048,7 @@ fn evaluateLoop(heap: *Heap, run: *Run, limit: u32, breakpoint: u32, allow_bytec
     var i: u32 = 0;
     while (true) {
         if (limit > 0 and i >= limit) break;
+        if (heap.service) |service| try service.check();
 
         if ((heap.please_tidy and !heap.inhibit_gc) or (limit == 0 and heap.needsCollection())) {
             try step.collect(null);
@@ -1082,7 +1085,7 @@ pub fn evaluate(heap: *Heap, run: *Run, limit: u32) !u32 {
     return evaluateLoop(heap, run, limit, top, limit == 0);
 }
 
-pub fn collect(step: *Step, roots: ?Bytecode.Roots) !void {
+pub fn collect(step: *Step, roots: ?Bytecode.Roots) anyerror!void {
     const h = step.heap;
     const started = if (comptime Profile.time_gc) Profile.beginGc(h.cap, h.bytesize()) else 0;
     defer Profile.leaveGc();
@@ -1099,8 +1102,15 @@ pub fn collect(step: *Step, roots: ?Bytecode.Roots) !void {
         gc.restoring = true;
         try step.moveRoots(&gc, roots);
     }
+    const minor = gc.minor;
     h.* = gc.done();
     if (comptime Profile.time_gc) Profile.finishGc(h.cap, started, h.bytesize());
+    if (h.service) |service| if (h.bytesize() > service.max_bytes) {
+        // Promoted garbage counts until a full collection says otherwise.
+        if (!minor) return error.HeapLimit;
+        h.please_tidy = true;
+        return step.collect(roots);
+    };
 }
 
 fn reserveSurvivors(gc: *Tidy) !void {

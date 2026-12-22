@@ -30,6 +30,8 @@ APP = '''
 (defroute ("GET" "empty") (set-response-status! 204))
 (defroute ("POST" "empty") (set-response-status! 204))
 (defroute ("GET" "bad") (add-header! "Content-Length" "100"))
+(defun spin () (spin))
+(defroute ("GET" "spin") (spin))
 (defroute ("GET" "print") (print (list "printed" 1)) (set-response-body! "ok"))
 (defroute ("GET" "broken") (no-such-function "a\nb"))
 '''
@@ -117,11 +119,14 @@ def check(addr, data, stack):
         receive(conn, 200, data)
     with socket.create_connection(addr, timeout=3) as excess:
         assert excess.recv(1) == b''
-    # Leave a partial upload, a pending timer and idle readers live at shutdown.
+    # Leave a partial upload, a pending timer, a runaway turn and idle readers
+    # live at shutdown.
     clients[0].send(b'POST /echo/x HTTP/1.1\r\nHost: test\r\nContent-Length: 99\r\n\r\nx')
     clients[1].request('GET', '/late')
     clients[2].request('GET', '/state')
     receive(clients[2], 200, b'idle')
+    clients[3].request('GET', '/spin')
+    time.sleep(.1)
 
 
 with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
@@ -156,7 +161,7 @@ with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
         reader.join()
         assert server.returncode == 0 and 'leaked' not in ''.join(log), ''.join(log[-50:])
     text = ''.join(log)
-    for line in ['("printed" 1)', 'GET /broken: ', 'GET /bad: BadHeader']:
+    for line in ['("printed" 1)', 'GET /broken: ', 'GET /bad: BadHeader', 'GET /spin: Interrupted']:
         assert line in text, (line, text)
     assert 'NO-SUCH-FUNCTION' in text and 'secret' not in text, text
 

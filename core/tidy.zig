@@ -77,7 +77,7 @@ pub fn init(old: *Heap) !Tidy {
             .pkg = old.pkg,
             .pkgmap = old.pkgmap,
             .roots = old.roots,
-            .service_roots = old.service_roots,
+            .service = old.service,
             .pins = old.pins,
             .nextPinId = old.nextPinId,
         },
@@ -204,8 +204,8 @@ pub fn root(tidy: *Tidy) !void {
     for (tidy.new.pins.entries.items(.value)) |*val| {
         try tidy.move(val);
     }
-    if (tidy.new.service_roots) |roots| {
-        for (roots) |*val| try tidy.move(val);
+    if (tidy.new.service) |service| {
+        for (service.roots) |*val| try tidy.move(val);
     }
 }
 

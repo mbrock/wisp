@@ -93,3 +93,36 @@ test "host: a failure describes even a cyclic condition for the log only" {
     try t.expectEqualStrings("ok", ok.body);
     try t.expectEqual(null, ok.failure);
 }
+
+test "host: a runaway request fails alone and Lisp cannot catch it" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var host: Host = undefined;
+    try host.init(t.allocator, t.io, 3, &.{"file"},
+        \\(defun spin () (spin))
+        \\(defun eat (x) (eat (cons x x)))
+        \\(defun safely (f) (try (call f) (catch (e k) (set-response-body! "caught"))))
+        \\(defroute ("GET" "spin") (safely #'spin))
+        \\(defroute ("GET" "late") (asset-bytes *assets* "file") (safely #'spin))
+        \\(defroute ("GET" "eat") (safely (fn () (eat nil))))
+        \\(defroute ("GET" "ok") (set-response-body! "ok"))
+    );
+    defer host.heap.deinit();
+    const parked = (try host.turn(a, 0, start(1, "/late"))).wait.ticket;
+    const clock = &host.service.clock;
+    clock.store(100, .monotonic);
+    const spun = (try host.turn(a, 0, start(0, "/spin"))).reply;
+    try t.expectEqual(.gateway_timeout, spun.status);
+    try t.expectEqualStrings("Interrupted", spun.failure.?);
+    try t.expectEqual(.gateway_timeout, (try host.turn(a, 0, finish(parked, .{ .bytes = "x" }))).reply.status);
+    clock.store(99, .monotonic);
+    try t.expectEqualStrings("ok", (try host.turn(a, 0, start(0, "/ok"))).reply.body);
+
+    host.service.max_bytes = host.heap.bytesize() + 4 * 1024 * 1024;
+    const ate = (try host.turn(a, 0, start(0, "/eat"))).reply;
+    try t.expectEqual(.internal_server_error, ate.status);
+    try t.expectEqualStrings("HeapLimit", ate.failure.?);
+    try t.expect(host.heap.bytesize() < host.service.max_bytes / 2);
+    try t.expectEqualStrings("ok", (try host.turn(a, 0, start(0, "/ok"))).reply.body);
+}

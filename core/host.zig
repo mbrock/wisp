@@ -2,6 +2,7 @@
 const std = @import("std");
 const W = @import("wisp.zig");
 const Step = @import("step.zig");
+const Tidy = @import("tidy.zig");
 const Dump = @import("sexp-dump.zig");
 const Host = @This();
 const Allocator = std.mem.Allocator;
@@ -13,6 +14,7 @@ pub const max_headers = 64;
 pub const max_head = 16 * 1024;
 pub const max_body = 1024 * 1024;
 pub const max_response = 8 * 1024 * 1024;
+pub const max_heap = 256 * 1024 * 1024;
 
 pub const Request = struct {
     method: []const u8 = "GET",
@@ -64,12 +66,13 @@ epoch: u64,
 names: []const []const u8,
 slots: [capacity]Slot = @splat(.{}),
 roots: [fixed + 3 * capacity]u32 = @splat(nil),
+service: W.Heap.Service,
 
 pub fn init(self: *Host, gpa: Allocator, io: std.Io, epoch: u64, names: []const []const u8, app: []const u8) !void {
-    self.* = .{ .heap = try W.Heap.fromEmbeddedCore(gpa, io), .epoch = epoch, .names = names };
+    self.* = .{ .heap = try W.Heap.fromEmbeddedCore(gpa, io), .epoch = epoch, .names = names, .service = .{ .roots = &self.roots, .max_bytes = max_heap } };
     const h = &self.heap;
     errdefer h.deinit();
-    h.service_roots = &self.roots;
+    h.service = &self.service;
     // A service has no stdout, so PRINT and WRITE go to stderr. DEFUN prints
     // every definition, so keep PRINT quiet until the application has loaded.
     _ = try h.load(
@@ -180,17 +183,30 @@ pub fn turn(self: *Host, arena: Allocator, now: i64, event: Event) !Command {
     };
     if (event == .complete and event.complete.outcome == .disconnect) return .drop;
     if (now >= slot.deadline) return .{ .reply = .{ .status = .gateway_timeout } };
-    const result = switch (event) {
+    self.service.deadline = slot.deadline;
+    defer self.service.deadline = std.math.maxInt(i64);
+    const outcome = switch (event) {
         .admit => |a| blk: {
             values[0] = try h.cons(nil, nil);
             const fun = try h.get(.sym, .fun, self.root(.entry));
-            break :blk try invoke(h, fun, &.{ try requestWord(h, a.request), values[0], self.root(.assets) });
+            break :blk invoke(h, fun, &.{ try requestWord(h, a.request), values[0], self.root(.assets) });
         },
         .complete => |c| blk: {
             const pair = values[1..3].*;
             values[1..3].* = @splat(nil);
-            break :blk try deliver(h, pair, c.outcome);
+            break :blk deliver(h, pair, c.outcome);
         },
+    };
+    const result = outcome catch |err| {
+        if (err != error.Interrupted and err != error.HeapLimit) return err;
+        // The abandoned computation may have filled the heap.
+        try Tidy.gc(h, &.{});
+        var reply = Response.failed(@errorName(err));
+        if (err == error.Interrupted) {
+            reply.status = .gateway_timeout;
+            reply.body = "";
+        }
+        return .{ .reply = reply };
     };
     if (W.tagOf(result) != .v32) return error.BadResult;
     const v = try h.v32view(result);

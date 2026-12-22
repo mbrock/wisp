@@ -16,16 +16,17 @@ The [driver](core/http.zig) runs one owner and 32 connection workers. Each worke
 | Body | Up to 1 MiB decoded from Content-Length or chunked framing on POST, PUT or PATCH. Both `request-text` and `request-body` return raw bytes. No charset conversion or decompression. |
 | Reply | At most 8 MiB, 64 fields and 16 KiB of application headers. Transport controls framing. HEAD suppresses bytes. 204, 205 and 304 require empty bodies. |
 | Time | 10 seconds to receive a head. 5 seconds from head receipt to reply decision, including upload. The supervisor interrupts stuck sockets one second later, polling every 50 ms. A timer can observe a hangup; a normal half-close can still receive a reply. A file read can finish before a disconnect becomes visible. |
+| Runaway turn | The evaluator checks the deadline at each source step and bytecode call. It abandons an expired turn with a 504, or a turn holding more than 256 MiB of live heap with a 500. Shutdown abandons the current turn too. Lisp cannot catch any of these. Earlier changes to globals remain. |
 | Output | `print` and `write` go to stderr. `print` stays quiet while the application loads. |
 
-Use trusted applications and local files. Service heaps gate ambient file and stdio primitives except writes to stderr, including indirect calls, but are not a security sandbox. A CPU loop can monopolize the owner. A stuck filesystem call can hold a worker and delay shutdown. The limits above do not bound Lisp allocation or preempt execution.
+Use trusted applications and local files. Service heaps gate ambient file and stdio primitives except writes to stderr, including indirect calls, but are not a security sandbox. A CPU loop can block other requests until its deadline. One long primitive, such as printing a cyclic list, runs without checks and can still hang the owner. A stuck filesystem call can hold a worker and delay shutdown. The heap limit applies at collections, so memory can briefly exceed it. Copying survivors needs more space again.
 
 ```sh
 zig build --build-file core/build.zig native test-host -Dbytecode -Doptimize=ReleaseFast
 python3 core/http-test.py
 ```
 
-Omit `-Dbytecode` for source. [Scheduler tests](core/host-test.zig) interleave requests, edit a live route, collect, reject stale completions and check request roots. The [socket test](core/http-test.py) checks concurrent service, preopened file identity, binary uploads, framing limits, timeout, saturation, error logs, shutdown and restart on the same port. It starts and terminates its own child on a free port.
+Omit `-Dbytecode` for source. [Scheduler tests](core/host-test.zig) interleave requests, edit a live route, collect, reject stale completions, abandon runaway turns and check request roots. The [socket test](core/http-test.py) checks concurrent service, preopened file identity, binary uploads, framing limits, timeout, saturation, error logs, shutdown during a CPU loop and restart on the same port. It starts and terminates its own child on a free port.
 
 ## Design and remaining work
 
@@ -95,7 +96,7 @@ The portable Deno adapter uses the same owner discipline. Promise fulfillment an
 
 **A request scope initially has one task and one outstanding wait.** Different requests overlap. Later add scoped child tasks, join and race as scheduler effects, with explicit grant subsets, shared budgets and no inherited reply right. A parent cancels and joins unfinished children before normal completion. Parallel CPU work uses separate images and copied messages, with explicit state ownership. Replicating the image per core would silently split live routes and globals today.
 
-**Fairness needs a VM change.** Start the experiment with trusted cooperative code. An infinite computation can stall the owner. [Finite evaluation](core/step.zig) disables bytecode and reports `EXHAUSTED`; that is not a yield. Before promising bounded turns, add a separate scheduler stop at source step boundaries and [bytecode](core/bytecode.zig) safe points with complete reconstruction recipes. Cover recursive calls and back edges. Publish a resumable run, release compiled storage and requeue without repeating effects. Bound or split long jets. Keep the debugger's exact step semantics. Measure the longest gap between polls, including GC, before setting a latency target.
+**Fairness needs a VM change.** Start the experiment with trusted cooperative code. An infinite computation can stall the owner until its deadline abandons it. [Finite evaluation](core/step.zig) disables bytecode and reports `EXHAUSTED`; that is not a yield. Before promising bounded turns, add a separate scheduler stop at source step boundaries and [bytecode](core/bytecode.zig) safe points with complete reconstruction recipes. Cover recursive calls and back edges. Publish a resumable run, release compiled storage and requeue without repeating effects. Bound or split long jets. Keep the debugger's exact step semantics. Measure the longest gap between polls, including GC, before setting a latency target.
 
 ## One portable HTTP application, two transports
 

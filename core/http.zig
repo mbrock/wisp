@@ -29,6 +29,7 @@ const Driver = struct {
     io: Io,
     gpa: Allocator,
     files: []const Io.File,
+    clock: *std.atomic.Value(i64),
     inbox: Io.Queue(*Exchange),
     sockets: Io.Queue(Stream),
     mutex: Io.Mutex = .init,
@@ -62,6 +63,7 @@ const Driver = struct {
     }
 
     fn watch(d: *Driver, time: i64) void {
+        d.clock.store(time, .monotonic);
         d.mutex.lockUncancelable(d.io);
         defer d.mutex.unlock(d.io);
         for (d.active, d.deadlines) |maybe, deadline| {
@@ -284,7 +286,7 @@ pub fn serve(gpa: Allocator, io: Io, port: u16, app: []const u8, assets: []const
     var listener = try listen(io, port);
     defer listener.deinit(io);
     var events: [Host.capacity]*Exchange = undefined;
-    var d = Driver{ .io = io, .gpa = gpa, .files = files, .inbox = .init(&events), .sockets = .init(&.{}) };
+    var d = Driver{ .io = io, .gpa = gpa, .files = files, .clock = &host.service.clock, .inbox = .init(&events), .sockets = .init(&.{}) };
     var owner = try io.concurrent(Driver.evaluate, .{ &d, &host });
     defer {
         d.inbox.close(io);
