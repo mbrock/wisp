@@ -882,12 +882,13 @@
     (or (equal? hostname "127.0.0.1")
         (equal? hostname "localhost"))))
 
+(defvar *dev-reconnect-callback*
+  (callback (ignored)
+    (connect-dev-server!)
+    nil))
+
 (defun schedule-dev-reconnect! ()
-  (js-call *window* "setTimeout"
-    (callback (ignored)
-      (connect-dev-server!)
-      nil)
-    500))
+  (js-call *window* "setTimeout" *dev-reconnect-callback* 500))
 
 (defun connect-dev-server! ()
   (when (and (local-development-host?)
@@ -903,19 +904,17 @@
                               "/swank"))))
       (do
         (set! *dev-socket* socket)
-        (js-set! socket "onopen"
-          (callback (event)
+        (install-socket-handlers! socket
+          (fn (event)
             (js-call socket "send"
               (print-to-string
                (list :hello "browser wisp")))
-            nil))
-        (js-set! socket "onmessage"
-          (callback (event)
+            nil)
+          (fn (event)
             (eval-dev-source! socket
                               (js-get event "data"))
-            nil))
-        (js-set! socket "onclose"
-          (callback (event)
+            nil)
+          (fn (event)
             (set! *dev-socket* nil)
             (schedule-dev-reconnect!)
             nil))))))

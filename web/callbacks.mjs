@@ -61,6 +61,22 @@ assert.equal(await run(`(async (fn () (do (sleep 0)
 assert.equal(run("(js-catch (js-then 9 (fn (x) (+ x 1))) (fn (e) 0))"), 10);
 collect();
 assert.equal(pins(), baseline);
+
+for (const opened of [true, false]) {
+  const socket = globalThis.wisp.socket = {};
+  run(`(install-socket-handlers! (js-get *wisp* "socket")
+          (fn (e) 1) (fn (x) (+ x 2)) (fn (e) 3)) nil`);
+  assert.equal(pins(), baseline + 3);
+  collect();
+  if (opened) {
+    assert.equal(socket.onopen(), 1);
+    assert.equal(socket.onmessage(1), 3);
+    assert.equal(socket.onmessage(2), 4);
+  }
+  assert.equal(socket.onclose(), 3);
+  assert.deepEqual(socket, { onopen: null, onmessage: null, onclose: null });
+  assert.equal(pins(), baseline);
+}
 assert.equal(listener(20), 21);
 listener.release();
 assert.equal(pins(), baseline - 1);

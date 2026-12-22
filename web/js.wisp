@@ -12,6 +12,24 @@
   (callback (&rest args)
     (apply (symbol-function symbol) args)))
 
+;; A socket owns its listeners until close, even if it never opened.
+(defun install-socket-handlers! (socket open message close)
+  (let ((opened (make-pinned-value open))
+        (received (make-pinned-value message))
+        (closed nil))
+    (set! closed
+      (callback (event)
+        (js-set! socket "onopen" nil)
+        (js-set! socket "onmessage" nil)
+        (js-set! socket "onclose" nil)
+        (release-pinned-value! opened)
+        (release-pinned-value! received)
+        (release-pinned-value! closed)
+        (call close event)))
+    (js-set! socket "onopen" opened)
+    (js-set! socket "onmessage" received)
+    (js-set! socket "onclose" closed)))
+
 (defun js-get* (object indices)
   (if (nil? indices)
       object

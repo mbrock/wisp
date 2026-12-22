@@ -20,21 +20,19 @@
            (js-call <deno> "upgradeWebSocket" *request*))
          (socket (js-get upgrade "socket")))
     (do
-      (js-set! socket "onopen"
-        (callback (event)
+      (install-socket-handlers! socket
+        (fn (event)
           (set! *dev-browsers*
                 (cons socket *dev-browsers*))
           (print `(browser connected
                    ,(length *dev-browsers*) connected))
-          nil))
-      (js-set! socket "onmessage"
-        (callback (event)
+          nil)
+        (fn (event)
           (set! *dev-replies*
                 (cons (js-get event "data")
                       *dev-replies*))
-          nil))
-      (js-set! socket "onclose"
-        (callback (event)
+          nil)
+        (fn (event)
           (forget-dev-browser! socket)
           nil))
       (send! :respond (js-get upgrade "response")))))
