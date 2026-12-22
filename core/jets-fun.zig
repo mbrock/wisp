@@ -408,7 +408,7 @@ pub fn @"SET-CODE!"(step: *Step, fun: u32, exp: u32) anyerror!void {
 pub fn @"VECTOR-GET"(step: *Step, vec: u32, idx: u32) anyerror!void {
     switch (tagOf(vec)) {
         .v32 => {
-            const xs = try step.heap.v32slice(vec);
+            const xs = try step.heap.v32view(vec);
             if (tagOf(idx) == .int and idx < xs.len) {
                 step.give(.val, xs[idx]);
             } else {
@@ -637,7 +637,7 @@ pub fn @"KTX-ARG"(step: *Step, ktx: u32) anyerror!void {
 pub fn @"KTX-POS"(step: *Step, ktx: u32) anyerror!void {
     const acc = (try Continuation.view(step.heap, ktx)).acc;
     const pos = if (tagOf(acc) == .v32)
-        (try step.heap.v32slice(acc))[0]
+        (try step.heap.v32view(acc))[0]
     else
         0;
     step.give(.val, pos);
@@ -944,7 +944,7 @@ pub fn @"VECTOR-APPEND"(step: *Step, rest: []u32) anyerror!void {
     defer result.deinit(step.heap.orb);
 
     for (rest) |x| {
-        const piece = try step.heap.v32slice(x);
+        const piece = try step.heap.v32view(x);
         try result.appendSlice(step.heap.orb, piece);
     }
 

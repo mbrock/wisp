@@ -65,6 +65,8 @@ pub fn build(b: *std.Build) void {
     const heap = heapOptions(b, layout, rows);
     const bytecode = b.option(bool, "bytecode", "Compile unbounded evaluation to experimental register bytecode") orelse false;
     heap.addOption(bool, "bytecode", bytecode);
+    // Browser clients can mutate raw columns without going through Heap.
+    heap.addOption(usize, "nursery", b.option(usize, "nursery", "Experimental native nursery size in bytes (0 disables)") orelse 0);
     const semanticProfile = b.option(
         bool,
         "semantic-profile",

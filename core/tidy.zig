@@ -21,6 +21,8 @@ const Tidy = @This();
 
 old: *Wisp.Heap,
 new: Wisp.Heap,
+minor: bool = false,
+restoring: bool = false,
 
 const std = @import("std");
 
@@ -87,6 +89,7 @@ const JS = struct {
 };
 
 pub fn done(tidy: *Tidy) Heap {
+    if (Heap.nursery != 0 and tidy.minor) return tidy.promote();
     std.log.debug(";; gc era {any}", .{tidy.new.era});
     tidy.old.v08 = .empty;
     tidy.old.pkgmap = .{};
@@ -108,6 +111,70 @@ pub fn done(tidy: *Tidy) Heap {
     tidy.new.freezeContinuations();
     tidy.new.resetPressure();
     return tidy.new;
+}
+
+// A minor collection copies only surviving suffixes to scratch tables.
+// Install them over the now-dead suffixes without moving any old row or
+// growing a table. The next allocation reuses the space left behind.
+fn promote(tidy: *Tidy) Heap {
+    const h = tidy.old;
+    const young = &tidy.new;
+    const bytes = young.allocated;
+    if (Profile.time_gc) {
+        Profile.stats.minor_count += 1;
+        Profile.stats.promoted_bytes += bytes;
+    }
+    inline for (Wisp.pointerTags) |tag| {
+        const dst = h.tab(tag);
+        const src = young.tab(tag);
+        const end = dst.scan + src.list.len;
+        std.debug.assert(end <= dst.list.len);
+        for (0..src.list.len) |i| {
+            var row = src.list.get(i);
+            if (tag == .v32) row.idx += h.v32.scan;
+            dst.list.set(dst.scan + i, row);
+        }
+        dst.list.len = end;
+        dst.scan = @intCast(end);
+        src.list.deinit(h.orb);
+    }
+    const words = &h.v32.list;
+    const end = h.v32.scan + young.v32.list.items.len;
+    @memcpy(words.items[h.v32.scan..end], young.v32.list.items);
+    words.items.len = end;
+    h.v32.scan = @intCast(end);
+    young.v32.list.deinit(h.orb);
+
+    young.vat = h.vat;
+    young.v32 = h.v32;
+    young.era = h.era;
+    young.generation = h.generation;
+    young.generation.remembered.clearRetainingCapacity();
+    young.generation.remaining -= 1;
+    young.generation.promotion_budget -|= bytes;
+    young.allocated = 0;
+    young.gc_budget = Heap.nursery;
+    young.freezeContinuations();
+    return young.*;
+}
+
+pub fn remembered(tidy: *Tidy) !void {
+    const h = tidy.old;
+    for (h.generation.remembered.keys()) |owner| {
+        switch (Wisp.tagOf(owner)) {
+            .v32 => {
+                const row = try h.row(.v32, owner);
+                for (h.v32.list.items[row.idx..][0..row.len]) |*x| try tidy.move(x);
+            },
+            inline .duo, .ktx, .sym, .pkg, .fun, .mac, .run, .ext => |tag| {
+                const tab = h.tab(tag);
+                inline for (std.meta.fields(Col(tag))) |field|
+                    try tidy.move(tab.cell(@enumFromInt(field.value), Wisp.ref(owner)));
+            },
+            .v08 => {},
+            else => unreachable,
+        }
+    }
 }
 
 pub fn root(tidy: *Tidy) !void {
@@ -136,7 +203,21 @@ pub fn root(tidy: *Tidy) !void {
 /// We use an `anytype` because the pointer might have some
 /// specific alignment.
 pub fn move(tidy: *Tidy, x: anytype) !void {
-    x.* = try tidy.copy(x.*);
+    // Roots can alias (notably shared bytecode recipes). Leave a forwarded
+    // root in the opposite era until every root has been visited once.
+    if (Heap.nursery != 0 and tidy.restoring) {
+        if (isPointer(x.*)) x.* = tidy.originalEra(x.*);
+    } else x.* = try tidy.copy(x.*);
+}
+
+inline fn originalEra(tidy: *Tidy, x: u32) u32 {
+    return (x & ~@as(u32, 1)) | @intFromEnum(tidy.old.era);
+}
+
+// Each copied field is visited exactly once, so it can use its final era now.
+inline fn forward(tidy: *Tidy, x: u32) !u32 {
+    const moved = try tidy.copy(x);
+    return if (Heap.nursery != 0 and tidy.minor) tidy.originalEra(moved) else moved;
 }
 
 fn copy(tidy: *Tidy, x: u32) !u32 {
@@ -160,15 +241,18 @@ fn push(tidy: *Tidy, comptime tag: Tag, x: u32) !u32 {
     if (ptr.era == tidy.new.era) return x;
 
     const tab = tidy.old.tab(tag);
+    if (Heap.nursery != 0 and tidy.minor and ptr.idx < tab.scan) return x;
     const c0 = tab.cell(@enumFromInt(0), ptr.idx);
     const c1 = tab.cell(@enumFromInt(1), ptr.idx);
 
     if (c0.* == Wisp.zap) return c1.*;
 
-    const new = if (tag == .v32)
-        try tidy.new.newv32(try tidy.old.v32slice(x))
+    var new = if (tag == .v32)
+        try tidy.new.newv32(try tidy.old.v32view(x))
     else
         try tidy.new.new(tag, try tidy.old.row(tag, x));
+    if (Heap.nursery != 0 and tidy.minor)
+        new = Ptr.make(tag, tab.scan + Wisp.ref(new), tidy.new.era).word();
 
     c0.* = Wisp.zap;
     c1.* = new;
@@ -215,7 +299,7 @@ fn pullV32(tidy: *Tidy) !void {
         const x = tab.list.items[i];
         if (!isPointer(x)) continue;
         // Copying a nested vector can relocate the word buffer.
-        const new = try tidy.copy(x);
+        const new = try tidy.forward(x);
         tab.list.items[i] = new;
     }
 
@@ -239,7 +323,7 @@ fn drag(tidy: *Tidy, comptime tag: Tag, tab: *Tab(tag), i: Ptr.Idx) !void {
         const x = tab.cell(col, i).*;
         if (isPointer(x)) {
             // Copy can grow this same table. Reacquire the cell afterwards.
-            const new = try tidy.copy(x);
+            const new = try tidy.forward(x);
             tab.cell(col, i).* = new;
         }
     }

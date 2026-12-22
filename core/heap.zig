@@ -357,14 +357,39 @@ pub const Heap = struct {
     inhibit_gc: bool = false,
     allocated: usize = 0,
     gc_budget: usize = min_budget,
+    generation: if (nursery != 0) Generation else void = if (nursery != 0) .{} else {},
 
     const min_budget = 1024 * 1024;
+    const options = @import("heap_options");
+    pub const nursery = if (@hasDecl(options, "nursery")) options.nursery else 0;
+
+    const Generation = struct {
+        remembered: std.AutoArrayHashMapUnmanaged(u32, void) = .{},
+        promotion_budget: usize = 0,
+        remaining: usize = 0,
+    };
 
     pub fn resetPressure(heap: *Heap) void {
         heap.allocated = 0;
         // String bytes stay in place even on a full collection. Their
         // accumulated size should not keep delaying the next collection.
         heap.gc_budget = @max(min_budget, heap.bytesize() - heap.v08.items.len);
+        if (nursery != 0) {
+            // A tape has no generation metadata. Treat every loaded row as old.
+            inline for (Wisp.pointerTags) |tag| {
+                const t = heap.tab(tag);
+                t.scan = @intCast(t.list.len);
+            }
+            heap.v32.scan = @intCast(heap.v32.list.items.len);
+            heap.generation.promotion_budget = heap.gc_budget;
+            heap.generation.remaining = 32;
+            heap.gc_budget = nursery;
+        }
+    }
+
+    inline fn remember(heap: *Heap, comptime tag: Tag, owner: u32) !void {
+        if (nursery != 0 and ref(owner) < heap.tab(tag).scan)
+            try heap.generation.remembered.put(heap.orb, owner, {});
     }
 
     pub inline fn needsCollection(heap: *const Heap) bool {
@@ -481,6 +506,7 @@ pub const Heap = struct {
     }
 
     pub fn deinit(heap: *Heap) void {
+        if (nursery != 0) heap.generation.remembered.deinit(heap.orb);
         heap.v08.deinit(heap.orb);
         heap.v32.list.deinit(heap.orb);
 
@@ -517,6 +543,9 @@ pub const Heap = struct {
     }
 
     pub fn copy(heap: *Heap, comptime tag: Tag, ptr: u32) !u32 {
+        // A shallow copy may alias an older payload. Let a full collection
+        // separate the two before dividing the word buffer into generations.
+        if (nursery != 0 and tag == .v32) heap.generation.remaining = 0;
         return heap.new(tag, try heap.row(tag, ptr));
     }
 
@@ -552,6 +581,7 @@ pub const Heap = struct {
         comptime tag: Tag,
         comptime c: Col(tag),
     ) []u32 {
+        if (nursery != 0) heap.generation.remaining = 0;
         return heap.tab(tag).col(c);
     }
 
@@ -576,7 +606,12 @@ pub const Heap = struct {
         if (Wisp.tagOf(p) != tag)
             try badPointerTag();
 
+        if (comptime !isCounter(tag, c)) try heap.remember(tag, p);
         return heap.tab(tag).cell(c, ref(p));
+    }
+
+    fn isCounter(comptime tag: Tag, comptime c: Col(tag)) bool {
+        return (tag == .fun or tag == .mac) and c == .cnt;
     }
 
     pub fn set(
@@ -589,6 +624,7 @@ pub const Heap = struct {
         if (Wisp.tagOf(p) != tag)
             try badPointerTag();
 
+        if (comptime !isCounter(tag, c)) try heap.remember(tag, p);
         heap.tab(tag).cell(c, ref(p)).* = v;
     }
 
@@ -601,6 +637,7 @@ pub const Heap = struct {
         if (Wisp.tagOf(ptr) != tag)
             try badPointerTag();
 
+        try heap.remember(tag, ptr);
         heap.tab(tag).list.set(ref(ptr), val);
     }
 
@@ -677,6 +714,15 @@ pub const Heap = struct {
     }
 
     pub fn v32slice(heap: *Heap, ptr: u32) ![]u32 {
+        try heap.remember(.v32, ptr);
+        return heap.vectorWords(ptr);
+    }
+
+    pub fn v32view(heap: *Heap, ptr: u32) ![]const u32 {
+        return heap.vectorWords(ptr);
+    }
+
+    fn vectorWords(heap: *Heap, ptr: u32) ![]u32 {
         const str = try heap.row(.v32, ptr);
         return heap.v32.list.items[str.idx .. str.idx + str.len];
     }

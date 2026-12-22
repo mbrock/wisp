@@ -149,7 +149,7 @@ pub fn lookup(step: *Step, env: u32, sym: u32) !?u32 {
     while (cur != nil) {
         if (comptime Profile.enabled) frames += 1;
         const curduo = try step.heap.row(.duo, cur);
-        const v32 = try step.heap.v32slice(curduo.car);
+        const v32 = try step.heap.v32view(curduo.car);
         var i: usize = 0;
         while (i < v32.len) : (i += 2) {
             if (comptime Profile.enabled) comparisons += 1;
@@ -1075,15 +1075,22 @@ pub fn collect(step: *Step, roots: ?Bytecode.Roots) !void {
     const h = step.heap;
     const started = if (comptime Profile.time_gc) Profile.beginGc(h.cap, h.bytesize()) else 0;
     defer Profile.leaveGc();
-    var gc = try step.prepareToTidy();
-    if (roots) |live| try live.move(&gc);
-    try step.finishTidying(&gc);
+    var gc = try Tidy.init(h);
+    if (Heap.nursery != 0) {
+        gc.minor = !h.please_tidy and h.generation.remaining != 0 and h.generation.promotion_budget != 0;
+    }
+    if (!gc.minor) try reserveSurvivors(&gc);
+    try step.moveRoots(&gc, roots);
+    try gc.scan();
+    if (Heap.nursery != 0 and gc.minor) {
+        gc.restoring = true;
+        try step.moveRoots(&gc, roots);
+    }
+    h.* = gc.done();
     if (comptime Profile.time_gc) Profile.finishGc(h.cap, started, h.bytesize());
-    h.please_tidy = false;
 }
 
-pub fn prepareToTidy(step: *Step) !Tidy {
-    var gc = try Tidy.init(step.heap);
+fn reserveSurvivors(gc: *Tidy) !void {
     // At the end of a collection each scan cursor equals the live length.
     // Mutator allocations leave these cursors alone until the next flip.
     const root = @import("root");
@@ -1093,6 +1100,9 @@ pub fn prepareToTidy(step: *Step) !Tidy {
         }
         try gc.new.v32.list.ensureTotalCapacity(gc.new.orb, gc.old.v32.scan);
     }
+}
+
+fn moveRoots(step: *Step, gc: *Tidy, roots: ?Bytecode.Roots) !void {
     try gc.root();
     try gc.move(&step.run.err);
     try gc.move(&step.run.env);
@@ -1104,13 +1114,8 @@ pub fn prepareToTidy(step: *Step) !Tidy {
     for (step.heap.roots.items) |x| {
         try gc.move(x);
     }
-
-    return gc;
-}
-
-pub fn finishTidying(step: *Step, gc: *Tidy) !void {
-    try gc.scan();
-    step.heap.* = gc.done();
+    if (roots) |live| try live.move(gc);
+    if (Heap.nursery != 0 and gc.minor) try gc.remembered();
 }
 
 pub fn newTestHeap() !Heap {
@@ -1143,6 +1148,58 @@ test "allocation pressure spans evaluations and waits for an unbounded safe poin
     run = initRun(20);
     try expectEqual(20, try evaluate(&heap, &run, 0));
     try expectEqual(0, heap.allocated);
+}
+
+test "nursery preserves old stores, shared roots and cycles in both eras" {
+    if (Heap.nursery == 0) return error.SkipZigTest;
+    var heap = try newTestHeap();
+    defer heap.deinit();
+    var run = initRun(nil);
+    var step = Step{ .heap = &heap, .run = &run, .tmp = heap.orb };
+    var holder = try heap.cons(try heap.newv32(&.{nil}), try heap.new(.run, initRun(nil)));
+    try heap.roots.append(heap.orb, &holder);
+    defer _ = heap.roots.pop();
+
+    for (0..2) |_| {
+        const era = heap.era;
+        heap.please_tidy = true;
+        try step.collect(null);
+        try expectEqual(era.flip(), heap.era);
+        const old = holder;
+        const pair = try heap.row(.duo, holder);
+        const baseline = heap.vat.duo.list.len;
+        // Ensure every surviving index changes. No stack local except the
+        // duplicate root is visible to the collector.
+        _ = try heap.filledv32(50, nil);
+        _ = try heap.cons(0, nil);
+        const child = try heap.cons(21, nil);
+        const nested = try heap.newv32(&.{ child, child, holder });
+        try heap.set(.duo, .cdr, child, nested);
+        (try heap.v32slice(pair.car))[0] = nested;
+        try heap.put(.run, pair.cdr, initRun(try heap.cons(22, nil)));
+        var shared = try heap.cons(23, nil);
+        try heap.roots.appendSlice(heap.orb, &.{ &shared, &shared });
+        defer heap.roots.items.len -= 2;
+        try step.collect(null);
+        try expectEqual(old, holder);
+        try expectEqual(baseline + 3, heap.vat.duo.list.len);
+        try expectEqual(23, (try heap.row(.duo, shared)).car);
+        try expectEqual(22, (try heap.row(.duo, (try heap.row(.run, pair.cdr)).exp)).car);
+        const moved = (try heap.v32view(pair.car))[0];
+        const refs = try heap.v32view(moved);
+        try expectEqual(refs[0], refs[1]);
+        try expectEqual(old, refs[2]);
+        try expectEqual(moved, (try heap.row(.duo, refs[0])).cdr);
+
+        // The promoted pair is now old. A write through its address must
+        // keep the next young object alive without scanning the old graph.
+        _ = try heap.cons(0, nil);
+        const next = try heap.cons(24, nil);
+        (try heap.getptr(.duo, .car, refs[0])).* = next;
+        try step.collect(null);
+        const link = (try heap.v32view(moved))[0];
+        try expectEqual(24, (try heap.row(.duo, (try heap.row(.duo, link)).car)).car);
+    }
 }
 
 test "step evaluates string" {
@@ -1507,7 +1564,10 @@ test "bytecode GC forwards caller slots and exit recipes before a nested stop" {
     heap.gc_budget = heap.allocated + 1;
     const result = (try Bytecode.enter(&cache, &step, worker, &.{6})).?;
     try std.testing.expect(result.exited);
-    try expectEqual(era.flip(), heap.era);
+    if (Heap.nursery != 0) {
+        try expectEqual(era, heap.era);
+        try expectEqual(31, heap.generation.remaining);
+    } else try expectEqual(era.flip(), heap.era);
     const value = try evaluate(&heap, &run, 1000);
     const text = try Sexp.printAlloc(heap.orb, &heap, value);
     defer heap.orb.free(text);
@@ -2138,8 +2198,17 @@ test "segmented images preserve captured contexts and suspended run meta" {
     }
     const pin = try heap.newPin(try Continuation.snapshot(&heap, Continuation.Context.fromRun(run)));
     var runptr = try heap.new(.run, run);
-    var roots = [_]*u32{&runptr};
-    try Tidy.gc(&heap, &roots);
+    if (Heap.nursery != 0) {
+        const era = heap.era;
+        try heap.roots.append(heap.orb, &runptr);
+        defer _ = heap.roots.pop();
+        var step = Step{ .heap = &heap, .run = &run, .tmp = heap.orb };
+        try step.collect(null);
+        try expectEqual(era, heap.era);
+    } else {
+        var roots = [_]*u32{&runptr};
+        try Tidy.gc(&heap, &roots);
+    }
     const bytes = try heap.orb.alloc(u8, Tape.byteSize(&heap));
     defer heap.orb.free(bytes);
     _ = try Tape.writeToMemory(&heap, bytes);

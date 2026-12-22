@@ -71,6 +71,8 @@ pub const Stats = struct {
     gc_v32_words: u64 = 0,
 
     gc_count: u64 = 0,
+    minor_count: u64 = 0,
+    promoted_bytes: u64 = 0,
     gc_nanoseconds: u64 = 0,
     gc_bytes_before: u64 = 0,
     gc_bytes_after: u64 = 0,

@@ -39,11 +39,11 @@ pub fn boundary(heap: *Heap, run: Wisp.Row(.run), kind: u32, key: u32, val: u32)
 }
 
 pub fn outer(heap: *Heap, entry: Frame) !Context {
-    return .{ .way = (try heap.v32slice(entry.arg))[1], .meta = entry.hop };
+    return .{ .way = (try heap.v32view(entry.arg))[1], .meta = entry.hop };
 }
 
 pub fn value(heap: *Heap, entry: u32) !u32 {
-    return (try heap.v32slice(try heap.get(.ktx, .arg, entry)))[0];
+    return (try heap.v32view(try heap.get(.ktx, .arg, entry)))[0];
 }
 
 // First-class contexts reuse the continuation tag, but have a
@@ -153,7 +153,7 @@ pub fn findBinding(heap: *Heap, meta: u32, name: u32) !?u32 {
 
 pub fn setBinding(heap: *Heap, meta: u32, binding: u32, val: u32) !u32 {
     var entry = try heap.row(.ktx, binding);
-    const segment = (try heap.v32slice(entry.arg))[1];
+    const segment = (try heap.v32view(entry.arg))[1];
     entry.arg = try heap.newv32(&.{ val, segment });
     return appendPrefix(heap, meta, binding, try heap.new(.ktx, entry));
 }
@@ -195,7 +195,7 @@ pub fn same(heap: *Heap, a: Context, b: Context) !bool {
         if (ex.fun != ey.fun or ex.acc != ey.acc or ex.env != ey.env)
             return false;
         if (ex.fun == heap.kwd.BINDING) {
-            if ((try heap.v32slice(ex.arg))[1] != (try heap.v32slice(ey.arg))[1])
+            if ((try heap.v32view(ex.arg))[1] != (try heap.v32view(ey.arg))[1])
                 return false;
         } else if (ex.arg != ey.arg) return false;
         x = ex.hop;
