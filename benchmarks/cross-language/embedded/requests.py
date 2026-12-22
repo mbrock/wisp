@@ -1,9 +1,11 @@
 """One sequential keep-alive client. Check the full response outside the timer."""
 import csv
+import gzip
 from http.client import HTTPConnection
 from math import ceil
 from pathlib import Path
 import random
+from statistics import median
 import sys
 from time import perf_counter_ns
 
@@ -17,10 +19,12 @@ elif '--effects' in sys.argv:
     PORTS = {'bc-vm': 8765, 'bc-fx': 8767, 'bc-fx-route': 8768}
 elif '--callbacks' in sys.argv:
     PORTS = {'before': 8765, 'js': 8766, 'after': 8767, 'pins': 8768, 'bridge': 8769}
+elif '--plans' in sys.argv:
+    PORTS = {'before': 8765, 'local': 8766, 'after': 8767}
 elif '--trace' in sys.argv:
     PORTS = {'before': 8765, 'after': 8767}
 TRACE = ['dispatch', 'resume', 'handler', 'minor', 'full', 'pins'] if '--trace' in sys.argv else []
-BLOCKS = 80 if TRACE else 20
+BLOCKS = 80 if TRACE or '--plans' in sys.argv else 20
 REPEATS = 50
 
 
@@ -56,9 +60,18 @@ def measure():
 
 
 def analyze(filename):
-    with (HERE / filename).open() as f:
+    opener = gzip.open if filename.endswith('.gz') else open
+    with opener(HERE / filename, 'rt') as f:
         rows = list(csv.DictReader(f))
     assert len(rows) == BLOCKS * len(PORTS) * len(TYPES) * REPEATS
+    if '--plans' in sys.argv:
+        blocks = {(e, i): [] for e in PORTS for i in range(BLOCKS)}
+        for r in rows:
+            blocks[r['engine'], int(r['block'])].append(int(r['ns']))
+        assert all(len(b) == len(TYPES) * REPEATS for b in blocks.values())
+        for control in ('before', 'local'):
+            wins = sum(median(blocks['after', i]) < median(blocks[control, i]) for i in range(BLOCKS))
+            print('faster blocks vs', control, wins, 'of', BLOCKS)
     print(filename, 'server path p50_ms p95_ms p99_ms p99.9_ms max_ms')
     for engine in PORTS:
         for path in [*TYPES, 'all']:
@@ -97,6 +110,9 @@ if __name__ == '__main__':
     elif '--callbacks' in sys.argv:
         analyze('callbacks.csv')
         analyze('callbacks-repeat.csv')
+    elif '--plans' in sys.argv:
+        analyze('plans-http.csv.gz')
+        analyze('plans-repeat.csv.gz')
     elif '--trace' in sys.argv:
         analyze('callbacks-trace.csv')
     else:

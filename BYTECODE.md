@@ -1,8 +1,18 @@
 # Bytecode Wisp: keep the machine you can stop
 
-**The original router now takes 6.37–6.47 µs for a late hit and allocates one closure instead of 27.** The bytecode is disposable. The [exit test](core/step.zig) stops during argument two, frees the compiler arena, collects, reloads a tape into a new heap and resumes twice in source. The first resume returns `(OLD 1 7 2)`. After editing the old callee and the pending third argument, the second returns `(PATCHED 1 8 42)`. The original caller ran once.
+**Separate host calls now approach the speed of a single Wisp loop.** A late route hit took 7.40 µs instead of 33.66 µs when each match started a new evaluation. Inside one evaluation it took 6.98 µs instead of 7.01 µs. The [HTTP server](benchmarks/cross-language/embedded/README.md) compiled 748 plans instead of 162,006 in 3,000 GETs.
 
 Try `zig build -Dbytecode -Doptimize=ReleaseFast` in `core`. The [VM](core/bytecode.zig) is experimental and off by default. The CLI and Wasm can use it for unlimited evaluation. Stepping, breakpoints, finite fuel and boot generation stay in source. The tape format and browser ABI are unchanged.
+
+## Keep code between calls without keeping requests alive
+
+Each heap lazily owns one arena. A plan matches by parameter and body identity with an arity check. A static call can attach one fixed target to that plan. Host entry and indirect calls always supply the actual closure's environment and count the actual function. A full cache still serves hits. On an entry miss it can discard the whole graph and retry. It never evicts a suspended caller. Reset retains at most 512 KiB of scratch capacity, not a limit on active code size.
+
+The [heap write path](core/heap.zig) invalidates code on pair edits, function body, parameter or environment changes, and symbol function or package changes. This covers source execution, debugger edits and synchronous JS reentry. Changing a global value or incrementing a counter leaves code intact. Ordinary JS imports no longer flush it. Bulk column replacement discards it. Holding a raw writable column or cell across evaluation and mutating it behind the runtime's back is unsupported.
+
+The VM borrows the arena during execution, returning it before any host call. An idle collection frees it, including a minor that recycles indices without changing the era. During execution the collector follows active callers, static dependencies and dynamic templates used since this entry. It erases unrelated keys and the VM resets on return to source. A tape loads cold.
+
+The [exit test](core/step.zig) stops during argument two, frees the compiler arena, collects, reloads a tape into a new heap and resumes twice in source. The first resume returns `(OLD 1 7 2)`. After editing the old callee and the pending third argument, the second returns `(PATCHED 1 8 42)`. The original caller ran once.
 
 ## A prompt can stay private until a handler needs its continuation
 
@@ -48,11 +58,11 @@ The current VM clears the 12 ms TAK, 270 µs Git and 20 µs late-hit targets. **
 
 ## What the prototype implements
 
-The compiler walks existing function forms, including pre-expanded macros. It emits private Zig instructions and parallel exit paths, without a bytecode file, loader or independent verifier. It caches up to 64 plans at a time, including optional parameters when all arguments are supplied. Named targets stay fixed until a pair, code or function-cell write, `step!`, `load`, a browser jet or collection invalidates the cache. Free reads use the source lookup rules. Unsupported operations return to source before execution. Failed primitive guards publish the last operand as a value with the original call pending.
+The compiler walks existing function forms, including pre-expanded macros. It emits private Zig instructions and parallel exit paths, without a bytecode file, loader or independent verifier. It caches up to 64 plans per heap, including optional parameters when all arguments are supplied. Free reads use the source lookup rules. Unsupported operations return to source before execution. Failed primitive guards publish the last operand as a value with the original call pending.
 
 The compiler limits applications to 16 arguments, expressions to 32 levels, and functions to 512 instructions and 128 slots. A full window (2,048 callers or 32,768 words) publishes the suspended callers and starts the already-counted callee body in source. Singleton `DO` uses the ordinary window, preserving the four visible frames per row without a specialized history log. At callee entry the VM checks the heap allocation budget. The collector forwards live registers, prompt tags and handlers, activation environments, dynamic templates and reachable code dependencies. It invalidates stale keys and the VM discards the cache on returning to source after collection.
 
-The [tests](core/step.zig) cover crossed prompts under moving GC, shared mutable bindings across resumes, indirect call counters, overflow without replay, edited code, deep recursion and fuel. All 106 standalone tests passed in both modes with the nursery, including the previously failing suspended-error case. The same checks passed with an unbounded `evalString` in a temporary build. Full-GC builds skipped the two nursery-only tests. Node/WASI checks covered repeated GC, 3,000 non-tail calls, bounded evaluation, two resumes and a synchronous JS import that re-entered Wisp to edit a callee.
+The [tests](core/step.zig) cover crossed prompts under moving GC, shared mutable bindings across resumes, indirect call counters, overflow without replay, edited code, deep recursion and fuel. They also warm a caller, edit its callee under a finite budget, reload an independent tape, share one plan across 80 closures and exceed the cache capacity. The [Wasm test](core/wasm-gc.mjs) reenters Wisp during a JS import, changes a warmed callee and checks both the nested and outer calls.
 
 The rest of this document records the initial experiment and target design. Compact encoding and the specialized history log are proposals.
 

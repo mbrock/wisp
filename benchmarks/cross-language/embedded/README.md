@@ -1,4 +1,39 @@
-# Bytecode Wisp: closures, effects and HTTP
+# Bytecode Wisp: persistent compilation, closures, effects and HTTP
+
+## Reusing code across calls cut median HTTP latency by 14–16%
+
+The first router measurements timed a Wisp loop. An embedder often starts a new evaluation per event. **A separate evaluation for each late hit used to cost 33.66 µs. It now costs 7.40 µs**, close to the 6.98 µs loop. A heap now owns up to 64 plans. A [write barrier](../../../BYTECODE.md#keep-code-between-calls-without-keeping-requests-alive) handles live edits, including edits during a synchronous JS callback.
+
+The real Deno server uses two calls per file GET: dispatch and file completion. In the middle build we forced the new VM to discard its cache on leaving each unbounded evaluation. That kept the other changes, including reuse across browser jets within a call. Almost all the median gain required **keeping the cache across calls**.
+
+| Server | Median ms | p95 ms | p99 ms |
+|---|---:|---:|---:|
+| Previous (`93c2f49`) | 0.419 / 0.409 | 0.704 / 0.678 | 1.180 / 1.136 |
+| New, discard after each evaluation | 0.412 / 0.405 | 0.675 / 0.679 | 1.245 / 1.113 |
+| Persistent (`c42e830`) | **0.351 / 0.352** | **0.595 / 0.613** | **1.110 / 1.009** |
+
+[Run](plans-http.csv.gz) / [fresh processes](plans-repeat.csv.gz). Each timed 12,000 sequential keep-alive GETs per server in 80 shuffled blocks after warmup. The client checked headers and every byte of three files. The persistent server beat the old median in 73 and 71 blocks and the discard control in 70 blocks both times. P99 fell 6% and 11%, but `/` alone got worse on the repeat. P99.9 remained around 8–9 ms. This measures loopback latency, not concurrent throughput.
+
+Separate, untimed probes explain the change:
+
+- In 3,000 GETs, [162,006 compilations](plans-before.jsonl) became [748](plans-after.jsonl). The probe counted distinct body and parameter identities afresh after each collection, including minors. Both runs saw 17 minors, no full collections and 748 new identities after warmup. The new build compiled each once in this trace. Editing a pair or exceeding the cache can still cause recompilation without GC.
+- In 6,000 GETs, V8 attributed [452 of 5,094](plans-cpu-before.json) non-idle leaf hits to `bytecode.Compiler.*` before and [5 of 3,005](plans-cpu-after.json) after. These are samples, not precise time shares. `getVector` and `getString` still account for 296 hits together in the new profile.
+- From the first through the [30,000th GET](plans-steady.jsonl), each forced full collection left **79,355 live Wisp bytes, one pin and eight JS handles**. The Wasm memory buffer stayed at 21,626,880 bytes from request 1,000 onward. The live byte count excludes host storage for code, which an idle full collection releases.
+
+## A long Wisp loop already amortized compilation
+
+Median µs/job in 12 shuffled blocks. Each separate evaluation reuses the same parsed one-job expression and starts a fresh run. The loop uses the original benchmark driver. Both include compilation, allocation and collection. [Native samples and counters](plans-native.jsonl) · [Reproduce](REPRODUCE.md#measure-persistent-compilation)
+
+| Job | Separate, old → new | Plans, separate | One loop, old → new |
+|---|---:|---:|---:|
+| 3,200 late hits | 33.66 → 7.40 | 64,000 → 41 | 7.01 → 6.98 |
+| 5,000 misses | 29.71 → 4.30 | 95,000 → 57 | 4.23 → 4.28 |
+| 5,000 escaping `let` closures | 12.80 → 0.79 | 30,000 → 6 | 0.65 → 0.71 |
+| 1,200 resumes through 64 additions | 27.27 → 12.41 | 13,200 → 81 | 13.51 → 13.30 |
+
+Separate evaluations won every paired block. The batch control showed no general speedup and the small closure loop had a slower median. The two drivers do different work for deep resumes: the loop shares an outer handler, whereas separate evaluations install one each. Within each driver, function calls, captures and resumes matched. One loop of late hits still compiled 20 plans and collected once. All four new native profiles peaked at 218,160 bytes of arena capacity, including registers and frames. Persistence keeps that storage between calls.
+
+Linux Xeon, Zig 0.16.0 ReleaseFast, native LLVM, Wasm on Deno 2.9.6, same frozen library and 1 MiB nursery. No timing run included the compiler counter imports, V8 profiler or forced collections.
 
 ## The router allocates one closure instead of 27
 
@@ -52,11 +87,11 @@ A [separate trace](callbacks-trace.csv) bracketed `Step.collect` in Wasm, timed 
 
 These are **means within the slowest 1%**, not percentiles to add together. Calls include synchronous JS imports. The gap includes scheduling and the portion of the file wait outside those calls. The remainder includes the HTTP stack, client and instrumentation. Clocks measure elapsed time, including preemption. The slowest final GET took 13.41 ms, of which 11.33 ms fell outside the handler. It had no Wisp GC.
 
-## The next targets are bridge copies and recompilation
+## The earlier profile pointed to bridge copies and recompilation
 
 A separate [V8 sampling profile](callbacks-cpu.json) during 6,000 GETs attributed 4,560 non-idle leaf hits: 2,064 in Wasm (45%), 774 in `wisp.js` (17%) and 569 in the native asynchronous file-read operation (12%). The rest include Deno, V8 and HTTP. Four of 8,442 samples lacked a leaf hit and 3,878 were idle. These counts describe typical work, not the cause of any individual stall.
 
-`getVector` alone had 264 hits. It builds an array, slices it, then maps it before the caller converts each argument. Measure removing redundant copies while preserving a stable snapshot across JS reentry. `bytecode.Compiler.*` had 362 hits. The VM drops plans across browser jets; measure how often it rebuilds identical code before changing invalidation. Neither improvement would remove the 50% of slow-request time spent outside the handler.
+`getVector` alone had 264 hits. It builds an array, slices it, then maps it before the caller converts each argument. Measure removing redundant copies while preserving a stable snapshot across JS reentry. `bytecode.Compiler.*` had 362 hits. This version dropped plans across browser jets. Neither improvement would remove the 50% of slow-request time spent outside the handler.
 
 ## Three different owners kept memory alive
 

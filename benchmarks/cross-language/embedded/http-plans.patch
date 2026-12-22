@@ -1,0 +1,14 @@
+--- a/bytecode.zig
++++ b/bytecode.zig
+@@ -741,3 +741,5 @@
++extern "dom" fn compiledPlan(exp: u32, par: u32) void;
++
+ fn compile(p: *Program, first: u8) !void {
+     const start = if (comptime Profile.enabled) std.Io.Clock.awake.now(p.heap.cap).nanoseconds else 0;
+     // Appending plans here also discovers callees. No code executes until
+@@ -746,4 +748,5 @@
+     while (id < p.count) : (id += 1) {
+         const plan = &p.plans[id];
++        if (W.browser) compiledPlan(plan.exp, plan.par);
+         var c = Compiler{ .p = p, .plan = plan };
+         const params = try c.extend(.{ .parent = null, .item = .{ .scope = .{ .names = plan.params, .base = 0 } } });

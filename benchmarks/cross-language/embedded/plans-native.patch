@@ -1,0 +1,25 @@
+--- a/benchmark.zig
++++ b/benchmark.zig
+@@ -405,6 +405,6 @@
+     const invocation = try invocationFor(
+         allocator,
+         case,
+-        iterations,
++        1,
+     );
+     defer allocator.free(invocation);
+@@ -416,2 +416,1 @@
+-    var run = Step.initRun(expression);
+     const heap_bytes_start = heap.bytesize();
+@@ -419,6 +418,10 @@
+     Profile.reset();
+     const started = std.Io.Clock.awake.now(io).nanoseconds;
+-    const result = try Step.evaluate(&heap, &run, 0);
++    var result = Wisp.nil;
++    for (0..iterations) |_| {
++        var run = Step.initRun(expression);
++        result = try Step.evaluate(&heap, &run, 0);
++    }
+     const elapsed: u64 = @intCast(
+         std.Io.Clock.awake.now(io).nanoseconds - started,
+     );

@@ -4,6 +4,8 @@ Run from the Wisp repository root. To read the archived samples without any runt
 
 ```sh
 b=benchmarks/cross-language/embedded
+python3 -B "$b/plans.py"
+python3 -B "$b/requests.py" --plans
 python3 -B "$b/effects.py" --closures
 python3 -B "$b/requests.py" --callbacks
 python3 -B "$b/requests.py" --trace
@@ -20,6 +22,72 @@ cat "$b/heap.jsonl"
 ```
 
 The remaining commands replace the samples. Use Bash in a fresh checkout with full Git history. On this Linux Xeon guest I used Zig 0.16.0, GCC 14.2 for the script engines, Python 3.13.5, Deno 2.9.6 and V8 15.0.245.2. Adjust CPU affinity to suit the machine. Affinity does not isolate the VM from other tenants or control CPU frequency.
+
+## Measure persistent compilation
+
+Use fresh directories. Build both native drivers from the same sources. The patch changes the driver from one evaluation of N jobs to N evaluations of a single parsed job. Both check the final result. Block −1 runs with profiling; the timed blocks have counters disabled.
+
+```bash
+set -euo pipefail
+b=$PWD/benchmarks/cross-language/embedded
+d=$PWD/.amp/in/orb-backup/plans
+mkdir -p "$d"
+printf 'pub const %s = false;\n' semantic_profile heap_metrics reserve_survivors > "$d/plain.zig"
+sed 's/semantic_profile = false/semantic_profile = true/' "$d/plain.zig" > "$d/profile.zig"
+printf 'pub const bytecode = true;\npub const nursery: usize = 1048576;\npub const row_mask: u32 = 0;\npub const direct_columns = false;\n' > "$d/options.zig"
+for pair in before:93c2f49 after:c42e830 local:c42e830; do
+  name=${pair%:*}; dir=$d/$name
+  mkdir -p "$dir"
+  git archive "${pair#*:}" core web | tar -x -C "$dir"
+  gzip -dc "$b/closures-boot.core.gz" > "$dir/core/boot.core"
+  if [[ $name == local ]]; then
+    sed -i '/^fn evaluateLoop(.*allow_bytecode.*{/a\    defer if (compiled and allow_bytecode) heap.discardCode();' "$dir/core/step.zig"
+  fi
+  (cd "$dir/core" && zig build install -Dbytecode -Dreuse-boot -Doptimize=ReleaseFast)
+  if [[ $name == local ]]; then continue; fi
+  batch=batch; if [[ $name == before ]]; then batch=old-batch; fi
+  for mode in "$batch" "$name"; do
+    if [[ $mode == "$name" ]]; then patch -d "$dir/core" -p1 < "$b/plans-native.patch"; fi
+    for v in plain profile; do
+      zig build-exe -OReleaseFast -fllvm --dep build_options --dep heap_options \
+        -Mroot="$dir/core/benchmark.zig" -Mbuild_options="$d/$v.zig" -Mheap_options="$d/options.zig" \
+        -femit-bin="$d/$mode-$v"
+    done
+  done
+done
+taskset -c 4 python3 -B "$b/plans.py" --measure > "$b/plans-native.jsonl"
+```
+
+On an isolated machine, start each server in its own terminal or supervised service as below. Set `name` and `port` to `before` 8765, `local` 8766 and `after` 8767. All use the same web sources. The local control changes only the lifetime of the new cache. Use the same three ports after restarting all processes for the repeat.
+
+```bash
+sed -i -E "s/\(serve-http [0-9]+/(serve-http $port/" "$d/$name/web/dev-server.wisp"
+(cd "$d/$name/web" && taskset -c 4 deno run --allow-read=.,../core/zig-out/bin \
+  --allow-net=0.0.0.0:$port server.js dev-server.wisp)
+```
+
+```bash
+for port in 8765 8766 8767; do curl -fsS "http://127.0.0.1:$port/" -o /dev/null; done
+taskset -c 6 python3 -B "$b/requests.py" --plans --measure | gzip -n > "$b/plans-http.csv.gz"
+# Restart, repeat the readiness requests and save the second run to plans-repeat.csv.gz.
+```
+
+Stop the timed servers. Use the [callback probes below](#trace-callbacks-and-slow-requests) on these uninstrumented Wasm binaries: `server-memory.js` on `after` for `plans-steady.jsonl`, then `http-cpu.js` on `before` and `after` separately for `plans-cpu-{before,after}.json`. Use the corresponding port in each client. Finally rebuild with both counter imports. This self-contained server/client measures compilation counts only. It warms 150 GETs and keeps the identity set across block boundaries until GC.
+
+```bash
+for name in before after; do
+  dir=$d/$name
+  sed -i -E 's/\(serve-http [0-9]+/(serve-http 8765/' "$dir/web/dev-server.wisp"
+  patch -d "$dir/core" -p1 < "$b/http-gc.patch"
+  patch -d "$dir/core" -p1 < "$b/http-plans.patch"
+  (cd "$dir/core" && zig build install -Dbytecode -Dreuse-boot -Doptimize=ReleaseFast)
+  sed "/^const wasd = new WASD/r $b/http-plans.js" "$dir/web/server.js" > "$dir/web/plans.js"
+  (cd "$dir/web" && taskset -c 4 deno run --allow-read=.,../core/zig-out/bin \
+    --allow-net=0.0.0.0:8765,127.0.0.1:8765 plans.js dev-server.wisp) | grep '^{' > "$b/plans-$name.jsonl"
+done
+python3 -B "$b/plans.py"
+python3 -B "$b/requests.py" --plans
+```
 
 ## Measure closures and lexical scopes
 
