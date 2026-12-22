@@ -25,10 +25,12 @@ elif '--library' in sys.argv:
     PORTS = {'before': 8765, 'core': 8766, 'router': 8767, 'after': 8768}
 elif '--engines' in sys.argv:
     PORTS = {'vm': 8765, 'js': 8766, 'source': 8767}
+elif '--native' in sys.argv:
+    PORTS = {'wasm': 8765, 'js': 8766, 'native': 8767}
 elif '--trace' in sys.argv:
     PORTS = {'before': 8765, 'after': 8767}
 TRACE = ['dispatch', 'resume', 'handler', 'minor', 'full', 'pins'] if '--trace' in sys.argv else []
-PAIRED = any(flag in sys.argv for flag in ('--plans', '--library', '--engines'))
+PAIRED = any(flag in sys.argv for flag in ('--plans', '--library', '--engines', '--native'))
 BLOCKS = 80 if TRACE or PAIRED else 20
 REPEATS = 50
 
@@ -58,7 +60,7 @@ def measure():
                     assert len(trace) == len(TRACE)
                     writer.writerow([block, engine, path, elapsed, *trace])
     for name, client in clients.items():
-        if TRACE or ('--engines' not in sys.argv and name not in ('after', 'bc-fx-route')):
+        if TRACE or (not {'--engines', '--native'}.intersection(sys.argv) and name not in ('after', 'bc-fx-route')):
             continue
         client.request('GET', '/nonexistent')
         response = client.getresponse()
@@ -75,7 +77,7 @@ def analyze(filename):
         for r in rows:
             blocks[r['engine'], int(r['block'])].append(int(r['ns']))
         assert all(len(b) == len(TYPES) * REPEATS for b in blocks.values())
-        target = 'vm' if '--engines' in sys.argv else 'after'
+        target = 'native' if '--native' in sys.argv else 'vm' if '--engines' in sys.argv else 'after'
         for control in PORTS.keys() - {target}:
             wins = sum(median(blocks[target, i]) < median(blocks[control, i]) for i in range(BLOCKS))
             print(target, 'faster blocks vs', control, wins, 'of', BLOCKS)
@@ -126,6 +128,9 @@ if __name__ == '__main__':
     elif '--engines' in sys.argv:
         analyze('engines-http.csv.gz')
         analyze('engines-repeat.csv.gz')
+    elif '--native' in sys.argv:
+        analyze('native-http.csv.gz')
+        analyze('native-repeat.csv.gz')
     elif '--trace' in sys.argv:
         analyze('callbacks-trace.csv')
     else:

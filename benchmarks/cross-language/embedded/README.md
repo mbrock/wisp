@@ -1,8 +1,22 @@
 # Bytecode Wisp: library, server and evaluator measurements
 
+## Native Wisp cuts median file GET latency by 47–49% versus Wasm Wisp
+
+The [native host](../../../HOST.md) and the development server ran the same [Wisp router](../../../core/lisp/routes.wisp) and [file routes](../../../web/static.wisp). A sequential loopback client timed 12,000 requests per server, restarted all servers and repeated. Native had the lower block median in 160/160 blocks against Wasm Wisp and 152/160 against direct JavaScript. [Run](native-http.csv.gz) · [Fresh processes](native-repeat.csv.gz) · [Reproduction](REPRODUCE.md#compare-native-http-with-deno)
+
+| File GET, µs, run / repeat | Median | p95 | p99 |
+|---|---:|---:|---:|
+| Native Wisp, Zig HTTP | 164 / 149 | 252 / 231 | 336 / 319 |
+| Direct JavaScript, Deno | 195 / 174 | 308 / 283 | 474 / 600 |
+| Wasm Wisp, Deno | 320 / 279 | 568 / 486 | 954 / 1,355 |
+
+This compares whole servers. Native reads from preopened files by offset. Both Deno servers call `Deno.readFile` by path on every request. None cache bodies. Deno Wisp also supports live development endpoints. The gap includes those differences, HTTP stacks, scheduling, the JS bridge and copying. It does not measure isolated interpreter cost or concurrent capacity.
+
+[requests.py](requests.py) shuffles `/`, `/index.js` and `/demo.wisp` and server order in each block, discards one warmup block and checks status, content type, cache policy and every byte outside the timer. Each server gets an untimed 404 too. Linux x86-64 Xeon, Zig 0.16.0 ReleaseFast bytecode with the default nursery, Deno 2.9.6, one CPU for servers and another for the client. Absolute times varied even across fresh processes.
+
 ## Native Wisp runs the same bytecode workloads 1.52–1.82× as fast as Wasm
 
-The language comparisons below use the **optimized native CLI**. The HTTP comparisons use **Wisp compiled to WebAssembly in Deno**. Here we time the same Wisp programs and input on both, with the same number of repetitions in each pair. Native won all 90 bytecode pairs and all 90 source pairs. This measures evaluation, not HTTP latency.
+The language comparisons below use the **optimized native CLI**. The earlier HTTP comparisons below use **Wisp compiled to WebAssembly in Deno**. Here we time the same Wisp programs and input on both, with the same number of repetitions in each pair. Native won all 90 bytecode pairs and all 90 source pairs. This measures evaluation, not HTTP latency.
 
 Median µs/job, ten shuffled blocks. Linux x86-64 Xeon, Zig 0.16.0 ReleaseFast, native LLVM and the development server's wasm32-wasi module on Deno 2.9.6 (V8 15.0). Both use the same frozen library, stock columns and 1 MiB nursery. [360 samples](hosts.jsonl) · [Reproduction](REPRODUCE.md#compare-native-and-wasm-evaluation)
 
@@ -20,7 +34,7 @@ Median µs/job, ten shuffled blocks. Linux x86-64 Xeon, Zig 0.16.0 ReleaseFast, 
 
 [hosts.py](hosts.py) sends the same setup, warmup and checked batch to [native](host.zig) and [Wasm](host.mjs). Each sample starts with a fresh Wisp heap, collects after setup, then runs a shorter warmup. The Wasm process keeps the module loaded and we discard the first pass on both hosts. The clocks surround one unbounded evaluation per batch, including the guest loop, collections and one final answer check. They exclude process and module startup, parsing and host I/O. This compares two actual builds with different allocators and code generators, not the isolated cost of an instruction or JS call.
 
-The two indexed cases run `defroute`, `%dispatch`, matching and the `:respond` prompt from the [Wisp router](../../../web/http.wisp), with the 14 file patterns from the [development server](../../../web/dev-server.wisp) and one parameter route. The test replaces file I/O with a vector write and checks the selected route or bound string. The linear cases use different patterns and inputs. The roughly 2 µs difference for `/` does **not** predict the speed of a native server: the real 266 µs Wasm GET also constructs request and response objects, crosses the JS bridge, reads the file and uses a socket.
+The two indexed cases run `defroute`, `%dispatch`, matching and the `:respond` prompt from the [Wisp router](../../../core/lisp/routes.wisp), with the 14 file patterns from the [development server](../../../web/static.wisp) and one parameter route. The test replaces file I/O with a vector write and checks the selected route or bound string. The linear cases use different patterns and inputs. The roughly 2 µs difference for `/` does **not** predict the speed of a native server: the real 266 µs Wasm GET also constructs request and response objects, crosses the JS bridge, reads the file and uses a socket.
 
 ## Wisp approaches QuickJS on Git summaries, but trails on strings and routing
 
@@ -50,7 +64,7 @@ The route cases use pre-split paths and the original linear search, not the inde
 
 In a [separate 12-block control](engines-jit.jsonl), Deno ran identical scripts with and without `--v8-flags=--jitless`. Here we timed just the second half of each batch inside the process. Disabling the JIT slowed the Git loop **23.9×** (2.36 → 56.3 µs) and the late hit **16.6×** (0.050 → 0.833 µs), but join and split only **1.04×** (4.54 → 4.72 µs). The JS string workload spends little time in user-written loops. V8 keeps its built-in operations even with the JIT off. This control doesn't measure what compiling Wisp to machine code would save.
 
-## The real file server adds about 96 µs over direct JavaScript
+## The Wasm file server adds about 96 µs over direct JavaScript
 
 Both Wisp builds run [the development server](../../../web/dev-server.wisp) in Wasm under Deno. The [direct JS handler](files.js) uses the same host, file reads and response headers, without Wisp's live endpoints, effects or bridge. One keep-alive client checked status, headers and bytes for `/`, `/index.js` and `/demo.wisp`, plus an untimed 404. We measured 12,000 GETs per server twice in 80 shuffled blocks per run. These are loopback latencies, not concurrent throughput. We didn't run Lua or QuickJS HTTP servers. [Run](engines-http.csv.gz) · [Fresh processes](engines-repeat.csv.gz)
 
@@ -91,7 +105,7 @@ Each stage adds one change to the preceding server. [First run](library-http.csv
 | Indexed Lisp router | 0.296 / 0.289 | 0.476 / 0.479 | 1.350 / 0.897 |
 | Streamlined JS bridge | **0.262 / 0.260** | **0.420 / 0.430** | 1.109 / 0.785 |
 
-The final build beat the original median in 153 of 160 blocks. P99 went in opposite directions, so no consistent tail improvement. The [router](../../../web/http.wisp) groups consecutive literal routes by method and path byte length at registration. It still compares strings inside a bucket. Symbolic routes split the groups to preserve installation order, and any handler can decline via `route-mismatch`. The [bridge](../../../web/wisp.js) reuses codecs and snapshots argument words once before conversion can reenter Wasm.
+The final build beat the original median in 153 of 160 blocks. P99 went in opposite directions, so no consistent tail improvement. The [router](../../../core/lisp/routes.wisp) groups consecutive literal routes by method and path byte length at registration. It still compares strings inside a bucket. Symbolic routes split the groups to preserve installation order, and any handler can decline via `route-mismatch`. The [bridge](../../../web/wisp.js) reuses codecs and snapshots argument words once before conversion can reenter Wasm.
 
 The index and library occupy more space at rest. At six [forced collections](library-steady.jsonl) from GET 1 through 30,000 we saw **84,674 live Wisp bytes** (previously 79,355), one pin, eight JS handles and no retained output chunks. This does not bound process RSS or host allocations. The following sections record earlier experiments against their own controls.
 

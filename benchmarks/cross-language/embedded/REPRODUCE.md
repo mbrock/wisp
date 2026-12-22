@@ -4,6 +4,7 @@ Run from the Wisp repository root. To read the archived samples without any runt
 
 ```sh
 b=benchmarks/cross-language/embedded
+python3 -B "$b/requests.py" --native
 python3 -B "$b/hosts.py"
 python3 -B "$b/measure.py" --engines
 python3 -B "$b/measure.py" --jit
@@ -28,6 +29,31 @@ cat "$b/heap.jsonl"
 ```
 
 The remaining commands replace the samples. Use Bash in a fresh checkout with full Git history. On this Linux Xeon guest I used Zig 0.16.0, GCC 14.2 for the script engines, Python 3.13.5, Deno 2.9.6 and V8 15.0.245.2. Adjust CPU affinity to suit the machine. Affinity does not isolate the VM from other tenants or control CPU frequency.
+
+## Compare native HTTP with Deno
+
+Build both Wisp servers together. Run these three server commands separately on an isolated machine. Deno's development server listens on all interfaces. The native server reads the same files through preopened descriptors. None of the servers caches response bodies.
+
+```bash
+zig build --build-file core/build.zig install -Doptimize=ReleaseFast -Dbytecode
+mkdir -p web/dist
+cp core/zig-out/bin/wisp.wasm web/dist/
+(cd web && taskset -c 4 deno run --allow-read=.,../core/zig-out/bin,../core/lisp --allow-net=0.0.0.0:8765 server.js dev-server.wisp)
+(cd web && taskset -c 4 deno run --allow-read=. --allow-net=127.0.0.1:8766 ../benchmarks/cross-language/embedded/files.js)
+(cd web && taskset -c 4 ../core/zig-out/bin/wisp serve 8767 static.wisp \
+  index.html index.js index.css service-worker.js dist/wisp.wasm=../core/zig-out/bin/wisp.wasm \
+  lib/idom.js lib/codemirror.js lib/git.js lib/wisplang.js wisp.js wasi.js js.wisp dexp.wisp demo.wisp)
+```
+
+Run the client once, restart all three processes and repeat with `run=repeat`. Keep the same binaries and files. Replay both runs with `python3 -B "$b/requests.py" --native`.
+
+```bash
+set -eo pipefail
+b=benchmarks/cross-language/embedded
+run=http
+for port in 8765 8766 8767; do curl -fsS "http://127.0.0.1:$port/" | cmp - web/index.html; done
+taskset -c 2 python3 -B "$b/requests.py" --native --measure | gzip -n > "$b/native-$run.csv.gz"
+```
 
 ## Compare native and Wasm evaluation
 
