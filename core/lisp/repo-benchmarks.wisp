@@ -53,10 +53,8 @@
 
 ;;; Continuation-based route matching
 ;;;
-;;; MATCH-ROUTE is kept structurally identical to web/http.wisp.
-;;; The surrounding search mirrors ROUTE-REQUEST's inner
-;;; ROUTE-MISMATCH prompt and its outer RESPOND prompt, while
-;;; replacing Deno request/response objects with fixed data.
+;;; Keep the original linear search as a stress test of ROUTE-MISMATCH
+;;; and RESPOND. Measure the indexed router separately over real HTTP.
 
 (defun %benchmark-match-route (pattern parts acc)
   (if (and (nil? pattern) (nil? parts))

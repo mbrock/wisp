@@ -116,7 +116,7 @@
       (set-response-body!
        (string-append
         (cond
-          ((request-accepts? req "text/html")
+          ((request-accepts? "text/html")
            (render-sexp-to-html-string value))
           (t (print-to-string value)))
         "\n")))))

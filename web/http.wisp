@@ -81,16 +81,37 @@
 (defun string-drop (n s)
   (string-slice s n (string-length s)))
 
+(defun %request-parts (method path)
+  (cons method (split-string (string-drop 1 path) "/")))
+
 (defun parse-request ()
-  (cons (js-get *request* "method")
-        (split-string
-         (string-drop 1 (js-get (request-url) "pathname"))
-         "/")))
+  (%request-parts (request-method) (js-get (request-url) "pathname")))
 
 (defvar *routes* nil)
 
+;; Index only adjacent literals of the same method. A symbolic pattern
+;; between two literals must still get its turn, even after a live edit.
+;; Each bucket holds (byte-length (pathname handler) ...) newest first.
+(defun %index-path (buckets size entry)
+  (cond ((nil? buckets) (list (list size entry)))
+        ((eq? size (head (head buckets)))
+         (cons (cons size (cons entry (tail (head buckets)))) (tail buckets)))
+        (t (cons (head buckets) (%index-path (tail buckets) size entry)))))
+
+(defun %literal-route? (pattern)
+  (and (string? (head pattern)) (tail pattern)
+       (not (some? (fn (part) (or (not (string? part)) (string-search part "/")))
+                   (tail pattern)))))
+
 (defun install-route (pattern handler)
-  (set! *routes* (cons (list pattern handler) *routes*)))
+  (if (%literal-route? pattern)
+      (let* ((method (head pattern))
+             (path (string-append "/" (join-strings "/" (tail pattern))))
+             (extend (equal? method (head (head *routes*))))
+             (buckets (if extend (tail (head *routes*)) nil))
+             (index (%index-path buckets (string-length path) (list path handler))))
+        (set! *routes* (cons (cons method index) (if extend (tail *routes*) *routes*))))
+      (set! *routes* (cons (list pattern handler) *routes*))))
 
 (defmacro defroute (pattern &rest body)
   `(install-route ',pattern (fn (,@(filter pattern #'symbol?))
@@ -117,23 +138,45 @@
 ;; whole mismatch path without publishing a LET environment.
 (defun %try-route (pattern handler parts)
   (handle
-      (let ((bindings (match-route pattern parts ())))
-        (send! :respond (returning *response*
-                          (apply handler bindings))))
+      (send! :respond
+        (returning *response*
+          (if parts (apply handler (match-route pattern parts ()))
+              (call handler))))
     (route-mismatch (v k) nil)))
 
+(defun %path-bucket (buckets size)
+  (cond ((nil? buckets) nil)
+        ((eq? size (head (head buckets))) (tail (head buckets)))
+        (t (%path-bucket (tail buckets) size))))
+
+(defun %try-literals (entries path)
+  (when entries
+    (when (string-equal? path (head (head entries)))
+      ;; Even an exact handler can decline a request via ROUTE-MISMATCH.
+      (%try-route nil (second (head entries)) nil))
+    (%try-literals (tail entries) path)))
+
+(defun %dispatch (routes method path parts)
+  (when routes
+    (let* ((route (head routes))
+           (key (head route))
+           (literal (string? key))
+           (parsed (if literal parts (or parts (%request-parts method path)))))
+      (if literal
+          (when (string-equal? method key)
+            (%try-literals (%path-bucket (tail route) (string-length path)) path))
+          (%try-route key (second route) parsed))
+      (%dispatch (tail routes) method path parsed))))
+
 (defun route-request ()
-  (let* ((parts (parse-request)))
-    (for-each *routes*
-      (fn (route)
-        (%try-route (head route) (second route) parts)))
-    (send! :respond (response 404 nil "no route"))))
+  (%dispatch *routes* (request-method) (js-get (request-url) "pathname") nil)
+  (send! :respond (response 404 nil "no route")))
 
 (defun request-accept-types ()
-  (split-string (or (request-header *request* "accept") "text/plain") ", "))
+  (split-string (or (request-header "accept") "text/plain") ", "))
 
 (defun request-accepts? (type)
-  (find (request-accept-types *request*) (fn (x) (equal? x type))))
+  (includes? (request-accept-types) type))
 
 (defun drop-path-prefix (n)
   (string-append "/"

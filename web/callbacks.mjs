@@ -93,4 +93,45 @@ for (const opened of [true, false]) {
 assert.equal(listener(20), 21);
 listener.release();
 assert.equal(pins(), baseline - 1);
+
+// Exercise the actual request callback without a listening socket.
+run(await Deno.readTextFile(new URL("http.wisp", import.meta.url)) + "\nnil");
+run(`(defroute ("GET" "") (set-response-body! "root"))
+     (defroute ("GET" "things" "new") (set-response-body! "old"))
+     (defroute ("GET" "things" id) (set-response-body! (string-append "thing:" id)))
+     (defroute ("POST" "things" "new") (set-response-body! (request-text)))
+     (defroute ("GET" "a" "" "b") (set-response-body! "empty"))
+     (defroute ("GET" "a/b") (set-response-body! "unreachable"))
+     (defroute ("GET" "thing" x y) (set-response-body! (string-append x ":" y)))
+     (defroute ("GET" "accept")
+       (set-response-body! (if (request-accepts? "text/html") "html" "plain")))
+     (defroute ("GET" "early") (send! :respond (response 201 nil "early"))) nil`);
+const handle = run("(request-handler #'route-request)");
+async function check(path, body, status = 200, options) {
+  const response = await handle(new Request(`http://test.invalid${path}`, options));
+  assert.equal(response.status, status, path);
+  assert.equal(await response.text(), body, path);
+}
+await check("/?foo=1", "root");
+await check("/things/new", "thing:new");
+await check("/things/new", "posted", 200, { method: "POST", body: "posted" });
+await check("/things/", "thing:");
+await check("/thing/one/two", "one:two");
+await check("/a//b", "empty");
+await check("/a/b", "no route", 404);
+await check("/accept", "plain");
+await check("/accept", "html", 200, { headers: { accept: "text/plain, text/html" } });
+await check("/early", "early", 201);
+await check("/things/new/extra", "no route", 404);
+await check("/things/new", "no route", 404, { method: "PUT" });
+run(`(defroute ("GET" "things" "new") (set-response-body! "replaced")) nil`);
+collect();
+await check("/things/new", "replaced");
+run(`(defroute ("GET" "things" "new") (send! 'route-mismatch nil)) nil`);
+await check("/things/new", "replaced");
+run(`(defroute (method "verbs") (set-response-body! method)) nil`);
+await check("/verbs", "PATCH", 200, { method: "PATCH" });
+handle.release();
+collect();
+assert.equal(pins(), baseline - 1);
 api.wisp_heap_deinit(heap);
