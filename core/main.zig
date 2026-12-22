@@ -79,6 +79,18 @@ pub fn main(init: std.process.Init) anyerror!void {
         const pretty = try Sexp.prettyPrint(&heap, result, 62);
         try stdout.print("{s}\n", .{pretty});
         try stdout.flush();
+    } else if (std.mem.eql(u8, cmd, "serve")) {
+        switch (@import("builtin").os.tag) {
+            .linux, .macos => {
+                const port = try std.fmt.parseInt(u16, args.next() orelse return help(stderr), 10);
+                const path = args.next() orelse return help(stderr);
+                const code = try std.Io.Dir.cwd().readFileAlloc(cap, path, tmp, .limited(maxCodeSize));
+                var assets: std.ArrayList([]const u8) = .empty;
+                while (args.next()) |asset| try assets.append(tmp, asset);
+                try @import("http.zig").serve(orb, cap, port, code, assets.items);
+            },
+            else => return error.UnsupportedPlatform,
+        }
     } else if (std.mem.eql(u8, cmd, "keygen")) {
         const key = @import("./keys.zig").generate(cap);
         try stdout.print("{s}\n", .{key.toZB32()});
@@ -129,6 +141,7 @@ fn help(stderr: anytype) !void {
         \\Commands:
         \\
         \\  wisp run        run a program
+        \\  wisp serve PORT APP.wisp [[NAME=]FILE ...]   serve routes on loopback
         \\  wisp repl       start a REPL
         \\  wisp core       save a boot core
         \\  wisp arrow      export a heap as one Arrow IPC file

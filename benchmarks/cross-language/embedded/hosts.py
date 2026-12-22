@@ -16,8 +16,8 @@ CASES.update(literal=(6000, 400), parameter=(3000, 200))
 
 def routes():
     # Use the actual matcher without loading Deno's URL, Request or Response objects.
-    http = (ROOT / 'web/http.wisp').read_text()
-    dev = (ROOT / 'web/dev-server.wisp').read_text()
+    http = (ROOT / 'core/lisp/routes.wisp').read_text()
+    dev = (ROOT / 'web/static.wisp').read_text()
     patterns = re.findall(r'^\(defroute (\("GET" .*?\))\s+\(serve-file ', dev, re.M)
     assert len(patterns) == 14 and patterns[0] == '("GET" "")'
     return '\n'.join([

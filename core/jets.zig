@@ -115,12 +115,21 @@ pub const Op = struct {
     ilk: Ilk,
     tag: FnTag,
     fun: *const anyopaque,
+    ambient: bool,
 };
+
+fn ambient(name: []const u8) bool {
+    for ([_][]const u8{ "LOAD", "SAVE", "READ-LINE", "READ-FROM-STDIN", "READ-BYTES", "PRINT", "WRITE", "WRITE-ERROR", "WTF", "DEBUGGER" }) |op| {
+        if (std.mem.eql(u8, name, op)) return true;
+    }
+    return false;
+}
 
 fn makeOpArray(
     comptime S: type,
     comptime ilk: Ilk,
 ) [std.meta.declarations(S).len]Op {
+    @setEvalBranchQuota(20000);
     const decls = std.meta.declarations(S);
     var ops: [decls.len]Op = undefined;
 
@@ -133,6 +142,7 @@ fn makeOpArray(
             .ilk = ilk,
             .tag = FnTag.from(@TypeOf(f)),
             .fun = f,
+            .ambient = S == Webs or ambient(name),
         };
         i += 1;
     }

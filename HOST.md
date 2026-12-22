@@ -1,14 +1,38 @@
 # A native host for a live Wisp image
 
-**Proposal.** Give each image one evaluator and many outstanding I/O operations. Wisp decides what to do next. The host decides what the program may touch and whether an operation is still live. Start with a single image serving the same Wisp routes over Zig HTTP and Deno/Wasm. Neither host needs a second router or a new kind of Lisp stack.
+**`wisp serve` runs a Wisp application on Zig HTTP without JavaScript.** One evaluator owns the image. While a handler waits for a file or timer, other requests can use that image. The native and Deno/Wasm servers share the [router](core/lisp/routes.wisp) and [14 playground routes](web/static.wisp). Deno still uses its own promise adapter and hosts the development socket.
 
-The [native comparison](benchmarks/cross-language/embedded/README.md) ran the real matcher with simulated response writes. Moving `/` from Wasm to native saved about 2 µs (4.51 to 2.47 µs). A real Wasm file GET took about 266 µs. What matters next is the price of a complete request, including copies, scheduling, file access and slow clients. There is no native HTTP measurement yet.
+Run `make dev-native` for the playground on loopback port 8767. For a standalone server use `wisp serve PORT APP.wisp [[NAME=]FILE ...]` with the [README example](README.org#native-http). Zero selects a free port. Each file is a read-only regular file opened at startup. The name defaults to the exact argument. Restart after replacing a file by rename. No directory grants, eval endpoint, WebSockets, streaming, Git commands or TLS. See the [real HTTP comparison](benchmarks/cross-language/embedded/README.md) for costs, including file access and socket I/O.
 
-Compile **the same Zig scheduler** into both builds. Give it no sockets, clocks or thread API. Its driver supplies monotonic time and events (admit, complete, disconnect, stop). A turn consumes a bounded batch, runs ready Lisp and returns commands (submit, cancel, reply, close) plus the next wakeup time. Native threads feed it through queues. Deno drains commands after returning from Wasm and feeds events back on a later turn. A test can drive it by hand. Keep the transport's resource table separate from the scheduler's policy and task table.
+## What runs today
+
+The [scheduler](core/host.zig) takes a monotonic timestamp and one admission or completion per turn. It returns `wait`, `reply` or `drop`. The [Wisp adapter](core/lisp/host.wisp) captures the request bindings and both continuations inside the host prompt. A wait gets a private ticket and traced roots. The owner validates the operation and consumes that ticket once, even when Lisp can replay its own control state. `(:host-error :denied)` and other operation failures go back through `raise`. An unhandled error becomes a 500. Reply bytes belong to the worker before the next turn starts.
+
+The [driver](core/http.zig) runs one owner and 32 connection workers. Each worker performs its own positional reads and timer waits. This avoids a second pool that could starve behind 32 waiting connections. Each worker has at most one queued event. Idle keep-alives occupy workers too. Excess connections close before admission. The supervisor interrupts sockets and joins workers before stopping the owner on SIGINT or SIGTERM.
+
+| Boundary | Native behavior |
+| --- | --- |
+| Request | Origin-form target, literal escaped path and raw query without `?`. No URL dot normalization. At most 16 KiB of head and 64 fields. `request-header` returns the first matching value, ignoring name case. |
+| Body | Up to 1 MiB decoded from Content-Length or chunked framing on POST, PUT or PATCH. Both `request-text` and `request-body` return raw bytes. No charset conversion or decompression. |
+| Reply | At most 8 MiB, 64 fields and 16 KiB of application headers. Transport controls framing. HEAD suppresses bytes. 204, 205 and 304 require empty bodies. |
+| Time | 10 seconds to receive a head. 5 seconds from head receipt to reply decision, including upload. The supervisor interrupts stuck sockets one second later, polling every 50 ms. A timer can observe a hangup; a normal half-close can still receive a reply. A file read can finish before a disconnect becomes visible. |
+
+Use trusted applications and local files. Service heaps gate ambient file and stdio primitives, including indirect calls, but are not a security sandbox. A CPU loop can monopolize the owner. A stuck filesystem call can hold a worker and delay shutdown. The limits above do not bound Lisp allocation or preempt execution.
+
+```sh
+zig build --build-file core/build.zig native test-host -Dbytecode -Doptimize=ReleaseFast
+python3 core/http-test.py
+```
+
+Omit `-Dbytecode` for source. [Scheduler tests](core/host-test.zig) interleave requests, edit a live route, collect, reject stale completions and check request roots. The [socket test](core/http-test.py) checks concurrent service, preopened file identity, binary uploads, framing limits, timeout, saturation and shutdown. It starts and terminates its own child on a free port.
+
+## Design and remaining work
+
+The following describes the longer-term contract. A shared scheduler for Deno, independent cancellation of in-flight reads, revocable subgrants, service tape restoration and preemptible turns remain design goals. The native implementation above uses a single event per turn and keeps a connection slot until the worker finishes.
 
 ## A request can go to sleep in the middle of an ordinary function
 
-Here is the proposed application surface. `assets` is a grant from startup, and `asset-bytes` performs an effect. A unit test can answer it with bytes from memory. Neither the router nor the route knows about promises, file descriptors or worker threads.
+`*assets*` is a grant from startup, and `asset-bytes` performs an effect. A unit test can answer it with bytes from memory. Neither the router nor the route knows about promises, file descriptors or worker threads.
 
 ```lisp
 (defun asset-bytes (assets name)
@@ -60,7 +84,7 @@ For v1, stop admission and drain or cancel before saving a service image. Restor
 
 ## Keep the evaluator out of the blocking pool
 
-Start with Zig 0.16 `std.Io.Threaded`. Run a dedicated owner, a bounded set of connection tasks and separately reserved file workers. Use `Io.Group.concurrent` for tasks that must progress independently. `async` may execute inline. Set explicit limits, count idle keep-alives, reserve capacity for control work and handle `ConcurrencyUnavailable` without falling back to blocking the owner. A connection waiting on Lisp must never occupy the last worker needed to finish its file read. This favors a simple first implementation over high idle connection counts.
+Use Zig 0.16 `std.Io.Threaded` and `Io.Group.concurrent` for tasks that must progress independently. `async` may execute inline. If file work moves out of connection workers, reserve independent capacity for it. A connection waiting on Lisp must never occupy the last worker needed to finish its file read.
 
 Use bounded ingress, work and completion queues. Reserve one completion per admitted operation, separate from ingress. A worker must be able to report retirement even during shutdown. Keep cancellation control independent of the saturated data queue. Apply both count and byte limits before copying, including a maximum result reservation. Reject excess requests with 503 or close before admission; report `:busy` for a denied work reservation. On any dispatch failure unwind the reservations and settle the wait. Poll deadlines, drain bounded batches of completions and admissions, then run ready tasks round-robin. Sleep until a wakeup or the next timer when idle.
 
@@ -74,13 +98,13 @@ The portable Deno adapter uses the same owner discipline. Promise fulfillment an
 
 ## One portable HTTP application, two transports
 
-Split [web/http.wisp](web/http.wisp) at the request boundary. Keep `defroute`, `%dispatch`, ordered fallthrough, `route-mismatch`, `:respond`, errors, 404 and response helpers in Lisp. The transport supplies method, escaped pathname, query without `?`, headers and bounded body bytes. Return status, ordered header pairs and bytes. Text helpers encode or decode UTF-8 explicitly. Header lookup ignores case; preserve repeated response fields such as `Set-Cookie`. Keep binary data out of JS string conversion.
+The [shared router](core/lisp/routes.wisp) keeps `defroute`, `%dispatch`, ordered fallthrough, `route-mismatch`, `:respond` and 404 in Lisp. The [Deno adapter](web/http.wisp) still uses JS Request and Response objects. A future common driver should exchange method, escaped pathname, query without `?`, headers and bounded body bytes. Return status, ordered header pairs and bytes. Preserve repeated response fields such as `Set-Cookie`. Keep binary data out of JS string conversion.
 
 Start with origin-form requests on loopback, one active request per HTTP/1.1 connection, buffered bodies and strict header, body, idle and write limits. Zig's `std.http.Server` borrows head fields until body reading starts. Copy first, count decoded bytes even for chunked bodies, reject excess with 413 and close. Validate final status, header names and values in release builds. Forbid application framing and hop-by-hop fields. Let the transport frame, suppress HEAD bodies and handle keep-alive. Use an explicit policy for bodyless statuses. Do not reuse a connection after a framing error or partial write.
 
 Match Deno's URL semantics on the supported subset. Split query before routing, preserve `%2F` within a segment, repeated slashes and trailing slash. Test dot segments, encoded dots, backslashes and invalid escapes against the actual Deno `Request` before widening that subset. The host may normalize the target before Lisp sees it. Never use pathname spelling for filesystem confinement.
 
-Port the ordinary file routes from [dev-server.wisp](web/dev-server.wisp) first. Delay TLS, upgrades, streaming and [Git subprocesses](web/server.wisp). Streaming should later use bounded pulls and acknowledged writes, one outstanding chunk per direction, with an irreversible header commit. A slow reader must exert backpressure all the way to its producer.
+Delay TLS, upgrades, streaming and [Git subprocesses](web/server.wisp). Streaming should later use bounded pulls and acknowledged writes, one outstanding chunk per direction, with an irreversible header commit. A slow reader must exert backpressure all the way to its producer.
 
 ## What would justify building further?
 

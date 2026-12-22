@@ -67,7 +67,7 @@ ratios for runtimes which support every selected case.
 - `stdlib-list` exercises each Lisp's ordinary list library.
   `backquote` ports Wisp's `bq-completely-process` algorithm rather
   than timing a host macro expander.
-- The router case keeps `web/http.wisp`'s matcher and nested
+- The router case keeps the original linear matcher and nested
   mismatch/response prompt shape, but replaces Deno request and
   response objects with fixed route data. Each mismatch captures and
   discards a continuation, just as the Wisp route search does.

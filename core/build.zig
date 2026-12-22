@@ -240,6 +240,17 @@ pub fn build(b: *std.Build) void {
     testsArrow.root_module.linkLibrary(nanoarrow);
     const testsArrowRun = b.addRunArtifact(testsArrow);
 
+    const hostTests = b.addTest(.{
+        .filters = &.{"host:"},
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("host-test.zig"),
+            .target = standardTarget,
+            .optimize = optimize,
+        }),
+    });
+    const hostTestsRun = b.addRunArtifact(hostTests);
+    b.step("test-host", "Exercise the scheduler with a deterministic clock").dependOn(&hostTestsRun.step);
+
     const image = b.addExecutable(.{
         .name = "heap-image",
         .root_module = b.createModule(.{
@@ -258,21 +269,23 @@ pub fn build(b: *std.Build) void {
     wasmOptions.addOption(bool, "bytecode", bytecode);
     wasmOptions.addOption(usize, "nursery", nursery);
     wasmLib.root_module.addOptions("heap_options", wasmOptions);
-    for ([_]*std.Build.Step.Compile{ exe, benchmark, image, tests, testsPrty, testsArrow }) |artifact|
+    for ([_]*std.Build.Step.Compile{ exe, benchmark, image, tests, testsPrty, testsArrow, hostTests }) |artifact|
         artifact.root_module.addOptions("heap_options", heap);
 
     if (!(b.option(bool, "reuse-boot", "Reuse existing boot.core for controlled comparisons") orelse false)) {
-        for ([_]*std.Build.Step.Compile{ exe, benchmark, image, wasmLib, tests, testsPrty }) |artifact|
+        for ([_]*std.Build.Step.Compile{ exe, benchmark, image, wasmLib, tests, testsPrty, hostTests }) |artifact|
             artifact.step.dependOn(&bootRun.step);
     }
 
     b.installArtifact(exe);
+    b.step("native", "Build only the native Wisp CLI").dependOn(&b.addInstallArtifact(exe, .{}).step);
     //    b.installArtifact(wasmExe);
     b.installArtifact(wasmLib);
 
     const testStep = b.step("test", "Run unit tests");
     testStep.dependOn(&tests.step);
     testStep.dependOn(&testsArrowRun.step);
+    testStep.dependOn(&hostTestsRun.step);
     // Several Lisp tests write to stdout, which conflicts with Zig's test protocol.
     const installTests = b.addInstallArtifact(tests, .{ .dest_sub_path = "heap-tests" });
     b.step("heap-test-build", "Install the standalone evaluator tests").dependOn(&installTests.step);

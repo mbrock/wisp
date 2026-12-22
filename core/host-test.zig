@@ -1,0 +1,77 @@
+const std = @import("std");
+const Host = @import("host.zig");
+const Tidy = @import("tidy.zig");
+const W = @import("wisp.zig");
+const t = std.testing;
+
+fn start(slot: usize, path: []const u8) Host.Event {
+    return .{ .admit = .{ .slot = slot, .request = .{ .path = path, .deadline = 100 } } };
+}
+
+fn finish(ticket: Host.Ticket, outcome: Host.Outcome) Host.Event {
+    return .{ .complete = .{ .ticket = ticket, .outcome = outcome } };
+}
+
+test "host: interleave actual routes through GC, live edit, I/O error and a second wait" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var host: Host = undefined;
+    try host.init(t.allocator, t.io, 1, &.{"file"},
+        \\(defroute ("GET" "data" id)
+        \\  (add-header! "x-id" id)
+        \\  (let ((bytes (asset-bytes *assets* "file")))
+        \\    (sleep-ms 7)
+        \\    (set-response-body! (string-append (request-path) bytes))))
+        \\(defroute ("GET" "denied")
+        \\  (try (asset-bytes (cons nil nil) "file")
+        \\    (catch (e k) (when (equal? e '(:host-error :denied)) (set-response-status! 403)))))
+    );
+    defer host.heap.deinit();
+    const first = (try host.turn(a, 0, start(0, "/data/a"))).wait;
+    try t.expectEqual(0, first.op.read);
+    const second = (try host.turn(a, 1, start(1, "/denied"))).wait;
+    try t.expectEqual(.denied, second.op.reject);
+    try t.expectError(error.Busy, host.turn(a, 1, start(1, "/")));
+    _ = try host.heap.load("(defroute (\"GET\" \"data\" \"a\") (set-response-body! \"new\"))");
+    const edited = (try host.turn(a, 2, start(2, "/data/a"))).reply;
+    try t.expectEqualStrings("new", edited.body);
+    try t.expectEqual(.forbidden, (try host.turn(a, 3, finish(second.ticket, .{ .failed = .denied }))).reply.status);
+    host.heap.gc_budget = 0;
+    const next = (try host.turn(a, 10, finish(first.ticket, .{ .bytes = "\x00\xff" }))).wait;
+    try t.expectEqual(17, next.op.wake_at);
+    try t.expect((try host.turn(a, 11, finish(first.ticket, .disconnect))) == .drop);
+    try t.expect((try host.turn(a, 16, finish(next.ticket, .elapsed))) == .drop);
+    try Tidy.gc(&host.heap, &.{});
+    const reply = (try host.turn(a, 17, finish(next.ticket, .elapsed))).reply;
+    try Tidy.gc(&host.heap, &.{});
+    try t.expectEqualStrings("/data/a\x00\xff", reply.body);
+    try t.expectEqualStrings("a", reply.headers[0].value);
+    try t.expect((try host.turn(a, 18, finish(next.ticket, .elapsed))) == .drop);
+    try t.expectEqual(0, host.heap.pins.count());
+}
+
+test "host: expired and disconnected requests cannot reach a reused slot" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var host: Host = undefined;
+    try host.init(t.allocator, t.io, 2, &.{},
+        \\(defroute ("GET" "") (sleep-ms 500) (set-response-body! "late"))
+        \\(defroute ("GET" "bad") (add-header! "Transfer-Encoding" "chunked"))
+        \\(defroute ("GET" "save") (call #'save))
+    );
+    defer host.heap.deinit();
+    const old = (try host.turn(a, 0, start(0, "/"))).wait.ticket;
+    try t.expect((try host.turn(a, 1, finish(old, .disconnect))) == .drop);
+    const current = (try host.turn(a, 2, start(0, "/"))).wait.ticket;
+    try t.expect((try host.turn(a, 3, finish(old, .disconnect))) == .drop);
+    var stale = current;
+    stale.epoch = 1;
+    try t.expect((try host.turn(a, 4, finish(stale, .disconnect))) == .drop);
+    try t.expectEqual(.gateway_timeout, (try host.turn(a, 100, finish(current, .elapsed))).reply.status);
+    try t.expectError(error.BadHeader, host.turn(a, 0, start(0, "/bad")));
+    try t.expectEqual(.internal_server_error, (try host.turn(a, 0, start(0, "/save"))).reply.status);
+    try t.expectEqual(.not_found, (try host.turn(a, 0, start(0, "/missing"))).reply.status);
+    for (host.roots[host.roots.len - 3 * Host.capacity ..]) |word| try t.expectEqual(W.nil, word);
+}

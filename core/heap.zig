@@ -350,6 +350,9 @@ pub const Heap = struct {
     nextPinId: u27 = 1,
 
     roots: std.ArrayList(*u32) = .empty,
+    // Borrowed from the service owner. Unlike public pins these cannot be
+    // released by Lisp or restored from a tape. Null for ordinary CLI heaps.
+    service_roots: ?[]u32 = null,
     // Host storage only. Never a tape field or a source of GC roots.
     code: if (compiled) ?*Bytecode.Cache else void = if (compiled) null else {},
 

@@ -866,6 +866,7 @@ fn invokeJet(step: *Step, jet: u32, arg: u32, rev: bool) !void {
 fn invokeJetValues(step: *Step, jet: u32, args: []u32) !void {
     const idx = Wisp.Imm.from(jet).idx;
     const def = Jets.jets[idx];
+    if (def.ambient and step.heap.service_roots != null) return error.AccessDenied;
     // JS can synchronously call Wisp with an outer run and borrowed words
     // still on the stack. Ordinary top-level event handlers can collect.
     const web = Wisp.browser and idx >= Jets.core_jet_count;

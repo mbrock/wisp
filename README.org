@@ -19,9 +19,9 @@ both while hacking and in production, though it's still /very
 immature/ and far from ready for any serious use.
 
 Run Wisp [[#building][natively with Zig]] or try the [[https://mbrock.github.io/wisp/][live browser playground]].
-Both hosts run the same Lisp evaluator. The development HTTP server
-currently uses Deno and WebAssembly. The [[file:HOST.md][native host proposal]] describes
-how to run the same Wisp routes over Zig HTTP.
+Both hosts run the same Lisp evaluator. The [[file:HOST.md][native HTTP server]] and
+the Deno/WebAssembly development server share the Wisp router and
+the playground's file routes.
 
 Feel free to join the [[https://discord.gg/BeKtM3x687][Wisp Discord chat]] if you're interested
 in following the development work, hacking on the system, or
@@ -214,7 +214,7 @@ Repository-derived cases exercise Wisp as it is used here:
   unquote-splicing form.
 - =router-hit= and =router-miss= preserve the original linear route
   search with nested prompts. The host comparison also exercises
-  the current indexed router in =web/http.wisp=.
+  the current indexed router in =core/lisp/routes.wisp=.
 
 Each program checks its result after timing.  When no iteration
 count is supplied, each case uses a workload-appropriate default;
@@ -300,6 +300,33 @@ with unlike mechanisms.  Its pinned Wren and Chibi-Scheme runtimes
 are built locally on first use, not installed system-wide.  See
 [[file:benchmarks/cross-language/README.md][the cross-language benchmark notes]] for workload and
 comparability details.
+
+* Native HTTP
+
+Run =make dev-native= to serve the playground on loopback port 8767
+with Zig. This uses the checked-in browser bundles and builds both
+the native server and the browser's Wasm image. Use the Deno server
+below for the live browser evaluation socket.
+
+For a native-only application, save these routes as =app.wisp=:
+
+#+BEGIN_SRC lisp
+(defroute ("GET" "hello" name)
+  (sleep-ms 20)
+  (set-response-body! (string-append "Hello, " name)))
+
+(defroute ("GET" "") (serve-file "home" "text/html"))
+#+END_SRC
+
+#+BEGIN_SRC sh
+zig build --build-file core/build.zig native -Doptimize=ReleaseFast -Dbytecode
+core/zig-out/bin/wisp serve 8767 app.wisp home=web/index.html
+#+END_SRC
+
+Try =/hello/world= or =/=. The launcher opens only the files you name.
+While one request waits for a timer or file, the same image can run
+another route. Use trusted code: a CPU loop can still block the image.
+See [[file:HOST.md][the host notes]] for limits, tests and measurements.
 
 * Browser development
 

@@ -69,6 +69,7 @@ async function load(filename) {
 
 await load("js.wisp")
 await load("deno-base.wisp")
+await load("../core/lisp/routes.wisp")
 await exec(`
 (async
  (fn ()

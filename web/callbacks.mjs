@@ -95,6 +95,7 @@ listener.release();
 assert.equal(pins(), baseline - 1);
 
 // Exercise the actual request callback without a listening socket.
+run(await Deno.readTextFile(new URL("../core/lisp/routes.wisp", import.meta.url)) + "\nnil");
 run(await Deno.readTextFile(new URL("http.wisp", import.meta.url)) + "\nnil");
 run(`(defroute ("GET" "") (set-response-body! "root"))
      (defroute ("GET" "things" "new") (set-response-body! "old"))

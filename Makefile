@@ -5,7 +5,7 @@ test:; cd core && zig build test
 bench:; cd core && zig build bench -Doptimize=ReleaseFast
 bench-sweep:; python3 benchmarks/cross-language/sweep.py
 
-.PHONY: web core dev pages bench bench-sweep
+.PHONY: web core dev dev-native pages bench bench-sweep
 
 web: core-fast
 	cd web && ./build
@@ -21,10 +21,15 @@ pages: web
 	touch web/pages/.nojekyll
 dev: web
 	cd web && deno run \
-	  --watch=server.js,dev-server.wisp,http.wisp,deno-base.wisp,js.wisp \
+	  --watch=server.js,dev-server.wisp,http.wisp,static.wisp,../core/lisp/routes.wisp,deno-base.wisp,js.wisp \
 	  --no-clear-screen \
 	  --allow-read --allow-net --allow-run --allow-env \
 	  server.js dev-server.wisp
+dev-native:
+	cd core && zig build -Doptimize=ReleaseFast -Dbytecode
+	cd web && ../core/zig-out/bin/wisp serve 8767 static.wisp \
+	  index.html index.js index.css service-worker.js dist/wisp.wasm=../core/zig-out/bin/wisp.wasm \
+	  lib/idom.js lib/codemirror.js lib/git.js lib/wisplang.js wisp.js wasi.js js.wisp dexp.wisp demo.wisp
 clean:; rm -rf web/dist/* core/zig-*
 deploy:; cp web/dist/* /restless/www/wisp/
 deploy-nodetown: web; scp web/dist/* wisp.town:/restless/www/wisp/
