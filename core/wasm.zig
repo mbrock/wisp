@@ -503,6 +503,7 @@ export fn wisp_call(
     if (Step.evaluate(heap, &run, 0)) |result| {
         return result;
     } else |e| {
+        if (e == error.HostException) return Wisp.zap;
         var stderr_buf: [4096]u8 = undefined;
         var stderr_writer = std.Io.File.stderr().writer(heap.cap, &stderr_buf);
         const stderr = &stderr_writer.interface;

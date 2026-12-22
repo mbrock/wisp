@@ -19,6 +19,28 @@
 
 import idom from "./lib/idom.js";
 
+// Each operation owns one fresh callback pin, including when settlement
+// skips that callback. A returned promise has its own, independent lifetime.
+export const promiseHooks = {
+  async thenOnce(promise, callback) {
+    try {
+      return callback(await promise);
+    } finally {
+      callback.release();
+    }
+  },
+
+  async catchOnce(promise, callback) {
+    try {
+      return await promise;
+    } catch (error) {
+      return callback(error);
+    } finally {
+      callback.release();
+    }
+  },
+};
+
 export class Wisp {
   instance;
   api;
@@ -99,9 +121,11 @@ export class Wisp {
   }
 
   newv08(s) {
-    const buf = this.allocString(s);
-    const v08 = this.api.wisp_heap_v08_new(this.heap, buf, s.length);
-    this.free_n(buf, s.length);
+    const bytes = new TextEncoder().encode(s);
+    const buf = this.api.wisp_alloc(this.heap, bytes.length + 1);
+    new Uint8Array(this.api.memory.buffer, buf, bytes.length).set(bytes);
+    const v08 = this.api.wisp_heap_v08_new(this.heap, buf, bytes.length);
+    this.free_n(buf, bytes.length + 1);
     return v08 >>> 0;
   }
 
@@ -311,20 +335,21 @@ export class WASD {
         }
         return y;
       } else if (tag === tags.pin) {
-        // assuming this is a callback
-        return (data) => {
-          let result = this.wisp.api.wisp_call(
-            this.wisp.heap,
-            x,
-            this.wisp.api.wisp_cons(
-              this.wisp.heap,
-              this.convert(data),
-              this.wisp.sys.nil
-            )
-          );
-
-          return this.convertFromWisp(result);
+        const callback = (data) => {
+          const { api, heap, sys } = this.wisp;
+          const args = api.wisp_cons(heap, this.convert(data), sys.nil);
+          const outer = this.activeCallback;
+          this.activeCallback = {};
+          try {
+            const result = api.wisp_call(heap, x, args);
+            if ("error" in this.activeCallback) throw this.activeCallback.error;
+            return this.convertFromWisp(result);
+          } finally {
+            this.activeCallback = outer;
+          }
         };
+        callback.release = () => this.wisp.freePin(x);
+        return callback;
       } else if (tag === tags.duo) {
         console.warn("ignoring cons return");
         return null;
@@ -335,6 +360,17 @@ export class WASD {
   }
 
   exports() {
+    // Throwing across a Wasm frame bypasses Zig's defers and leaves GC
+    // inhibited. For value-returning imports, rethrow after wisp_call exits.
+    const guarded = fn => (...args) => {
+      try {
+        return fn(...args);
+      } catch (error) {
+        if (!this.activeCallback) throw error;
+        this.activeCallback.error = error;
+        return this.wisp.sys.zap;
+      }
+    };
     return {
       release: (idx) => {
         this.ext.delete(idx >>> 0);
@@ -356,15 +392,15 @@ export class WASD {
         return this.newExt(globalThis);
       },
 
-      new: (id, argptr, arglen) => {
+      new: guarded((id, argptr, arglen) => {
         let o = this.ext.get(id);
         let v32 = this.wisp.getVector(argptr, arglen);
         let args = v32.map((x) => this.convertFromWisp(x));
         let y = this.convert(new o(...args));
         return y;
-      },
+      }),
 
-      call: (id, strptr, strlen, argptr, arglen) => {
+      call: guarded((id, strptr, strlen, argptr, arglen) => {
         let o = this.ext.get(id);
         let v32 = this.wisp.getVector(argptr, arglen);
         let args = v32.map((x) => this.convertFromWisp(x));
@@ -374,9 +410,9 @@ export class WASD {
         let y = this.convert(x);
 
         return y;
-      },
+      }),
 
-      callFunction: (id, argptr, arglen) => {
+      callFunction: guarded((id, argptr, arglen) => {
         let o = this.ext.get(id);
         let v32 = this.wisp.getVector(argptr, arglen);
         let args = v32.map((x) => this.convertFromWisp(x));
@@ -385,16 +421,16 @@ export class WASD {
         let y = this.convert(x);
 
         return y;
-      },
+      }),
 
-      get: (id, strptr, strlen) => {
+      get: guarded((id, strptr, strlen) => {
         let o = this.ext.get(id);
         let name = this.wisp.getString(strptr, strlen);
         let x = o[name];
         let y = this.convert(x);
 
         return y;
-      },
+      }),
 
       set: (id, strptr, strlen, val) => {
         let o = this.ext.get(id);

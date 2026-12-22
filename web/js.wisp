@@ -46,15 +46,20 @@
 (defun json (str)
   (js-call (js-get *window* "JSON") "parse" str))
 
+;; Promise runs its executor synchronously. The resolver can outlive it.
+(defun make-promise (executor)
+  (let ((pin (make-pinned-value executor)))
+    (returning (new <promise> pin)
+      (release-pinned-value! pin))))
+
 (defun js-then (p f)
   (if (promise? p)
-      (js-call p "then" (make-pinned-value f))
+      (js-call *wisp* "thenOnce" p (make-pinned-value f))
     (call f p)))
-
 
 (defun js-catch (p f)
   (if (promise? p)
-      (js-call p "catch" (make-pinned-value f))
+      (js-call *wisp* "catchOnce" p (make-pinned-value f))
     p))
 
 (defun async (f)
@@ -77,7 +82,6 @@
   (await (js-call x "text")))
 
 (defun sleep (secs)
-  (await
-   (new <promise>
-        (callback (resolve)
-          (js-call *window* "setTimeout" resolve (* 1000 secs))))))
+  (await (make-promise
+          (fn (resolve)
+            (js-call *window* "setTimeout" resolve (* 1000 secs))))))

@@ -17,7 +17,7 @@
 // <https://www.gnu.org/licenses/>.
 //
 
-import { Wisp, WASD }
+import { Wisp, WASD, promiseHooks }
   from "./wisp.js"
 import WASI
   from "./wasi.js"
@@ -26,6 +26,7 @@ globalThis.NodeList = class NodeList {}
 globalThis.HTMLCollection = class HTMLCollection {}
 
 globalThis.wisp = {
+  ...promiseHooks,
   "import": x => {
     return import(x)
   },

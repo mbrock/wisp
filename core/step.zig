@@ -101,6 +101,9 @@ fn makeCondition(step: *Step, err: anyerror) !u32 {
 }
 
 pub fn handleError(step: *Step, err: anyerror) !void {
+    // The JS callback wrapper owns the original exception. Unwind normally
+    // through Zig so the web jet guard, temporary roots and cache are freed.
+    if (Wisp.browser and err == error.HostException) return err;
     const condition = try step.makeCondition(err);
     step.run.err = nil;
     try Jets.Funs.@"SEND-WITH-DEFAULT!"(step, step.heap.kwd.ERROR, condition, Wisp.nah);
@@ -991,6 +994,7 @@ fn invokeJetValues(step: *Step, jet: u32, args: []u32) !void {
             }
         },
     }
+    if (web and step.run.val == Wisp.zap) return error.HostException;
 }
 
 pub fn stepOver(heap: *Heap, run: *Run, limit: u32) !void {

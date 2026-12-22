@@ -1022,20 +1022,19 @@
 
 (defun read-key ()
   (let ((old-key-handler *key-handler*))
-    (await (new <promise>
-                (make-pinned-value
-                 (fn (ok)
-                   (returning nil
-                     (set! *key-handler*
-                           (fn (key)
-                             (let ((key-name (vector-get key 0)))
-                               (when (not (or (equal? key-name "Meta")
-                                              (equal? key-name "Shift")
-                                              (equal? key-name "Control")
-                                              (equal? key-name "Alt")))
-                                 (returning
-                                     (js-call-function ok key)
-                                   (set! *key-handler* old-key-handler)))))))))))))
+    (await (make-promise
+            (fn (ok)
+              (returning nil
+                (set! *key-handler*
+                      (fn (key)
+                        (let ((key-name (vector-get key 0)))
+                          (when (not (or (equal? key-name "Meta")
+                                         (equal? key-name "Shift")
+                                         (equal? key-name "Control")
+                                         (equal? key-name "Alt")))
+                            (returning
+                                (js-call-function ok key)
+                              (set! *key-handler* old-key-handler))))))))))))
 
 (defun element-next-sibling (x)
   (js-get x "nextElementSibling"))

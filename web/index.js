@@ -21,7 +21,7 @@ import idom from "./lib/idom.js";
 import git from "./lib/git.js";
 import cm from "./lib/codemirror.js";
 import * as grammar from "./lib/wisplang.js";
-import { Wisp, WASD, domCode } from "./wisp.js";
+import { Wisp, WASD, domCode, promiseHooks } from "./wisp.js";
 import WASI from "./wasi.js";
 
 const systems = new Map();
@@ -420,6 +420,7 @@ window.git = git.git;
 window.git_http = git.http;
 
 window.wisp = {
+  ...promiseHooks,
   startEditor,
   domCode,
 };
