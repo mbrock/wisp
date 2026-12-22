@@ -29,6 +29,19 @@ run(await Deno.readTextFile(new URL("js.wisp", import.meta.url)) + "\nnil");
 const listener = run("(callback (x) (+ x 1))");
 const baseline = pins();
 assert.equal(listener(10), 11);
+
+// Reentry can detach Wasm views. Raw words and converted arrays must survive.
+assert.deepEqual(ctx.getVector(-1, 0), []);
+const words = ctx.loadVector(ctx.newv32([ctx.sys.nil, ctx.sys.t]));
+globalThis.wisp.reenter = (n, data) => {
+  api.memory.grow(0);
+  return [listener(n), data];
+};
+assert.deepEqual(run(`(js-call-function (js-get *wisp* "reenter") 41
+                      (vector "café 🫖" (vector) nil t))`),
+                 [42, ["café 🫖", [], null, true]]);
+assert.deepEqual(words, [ctx.sys.nil, ctx.sys.t]);
+
 const a = Promise.withResolvers();
 const b = Promise.withResolvers();
 Object.assign(globalThis.wisp, { a: a.promise, b: b.promise });

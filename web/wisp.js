@@ -19,6 +19,9 @@
 
 import idom from "./lib/idom.js";
 
+const decoder = new TextDecoder();
+const encoder = new TextEncoder();
+
 // Each operation owns one fresh callback pin, including when settlement
 // skips that callback. A returned promise has its own, independent lifetime.
 export const promiseHooks = {
@@ -91,9 +94,7 @@ export class Wisp {
   }
 
   getString(ptr, len) {
-    let buffer = new Uint8Array(this.api.memory.buffer, ptr, len);
-    let decoder = new TextDecoder();
-    return decoder.decode(buffer);
+    return decoder.decode(new Uint8Array(this.api.memory.buffer, ptr, len));
   }
 
   loadVector(v32) {
@@ -105,12 +106,15 @@ export class Wisp {
   getVector(ptr, len) {
     // Zig can use a sentinel pointer for an empty argument slice.
     if (len === 0) return [];
-    let buffer = new Uint32Array(this.api.memory.buffer, ptr, len);
-    return [].slice.call(Array.from(buffer)).map((x) => x >>> 0);
+    // Snapshot all unsigned words before conversion can reenter Wasm.
+    const view = new Uint32Array(this.api.memory.buffer, ptr, len);
+    const words = new Array(view.length);
+    for (let i = 0; i < view.length; i++) words[i] = view[i];
+    return words;
   }
 
   allocString(s) {
-    const arr = new TextEncoder().encode(s);
+    const arr = encoder.encode(s);
     const buf = this.api.wisp_alloc(this.heap, arr.length + 1);
     const mem = new Uint8Array(this.api.memory.buffer, buf, arr.length + 1);
 
@@ -121,7 +125,7 @@ export class Wisp {
   }
 
   newv08(s) {
-    const bytes = new TextEncoder().encode(s);
+    const bytes = encoder.encode(s);
     const buf = this.api.wisp_alloc(this.heap, bytes.length + 1);
     new Uint8Array(this.api.memory.buffer, buf, bytes.length).set(bytes);
     const v08 = this.api.wisp_heap_v08_new(this.heap, buf, bytes.length);
@@ -305,6 +309,13 @@ export class WASD {
     }
   }
 
+  convertVectorInPlace(words) {
+    for (let i = 0; i < words.length; i++) {
+      words[i] = this.convertFromWisp(words[i]);
+    }
+    return words;
+  }
+
   convertFromWisp(x) {
     x = x >>> 0;
     if (0 === (x & ((1 << 31) >>> 0))) {
@@ -325,9 +336,7 @@ export class WASD {
       if (tag === tags.v08) {
         return this.wisp.loadString(x >>> 0);
       } else if (tag === tags.v32) {
-        return this.wisp
-          .loadVector(x >>> 0)
-          .map((x) => this.convertFromWisp(x));
+        return this.convertVectorInPlace(this.wisp.loadVector(x));
       } else if (tag === tags.ext) {
         let y = this.ext.get(this.wisp.extidx(x));
         if (y === undefined) {
@@ -360,6 +369,9 @@ export class WASD {
   }
 
   exports() {
+    const readArgs = (ptr, len) =>
+      this.convertVectorInPlace(this.wisp.getVector(ptr, len));
+
     // Throwing across a Wasm frame bypasses Zig's defers and leaves GC
     // inhibited. For value-returning imports, rethrow after wisp_call exits.
     const guarded = fn => (...args) => {
@@ -377,8 +389,7 @@ export class WASD {
       },
 
       object: (ptr, len) => {
-        let v32 = this.wisp.getVector(ptr, len);
-        let args = v32.map((x) => this.convertFromWisp(x >>> 0));
+        const args = readArgs(ptr, len);
 
         let result = {};
         for (let i = 0; i < args.length; i += 2) {
@@ -394,16 +405,14 @@ export class WASD {
 
       new: guarded((id, argptr, arglen) => {
         let o = this.ext.get(id);
-        let v32 = this.wisp.getVector(argptr, arglen);
-        let args = v32.map((x) => this.convertFromWisp(x));
+        const args = readArgs(argptr, arglen);
         let y = this.convert(new o(...args));
         return y;
       }),
 
       call: guarded((id, strptr, strlen, argptr, arglen) => {
         let o = this.ext.get(id);
-        let v32 = this.wisp.getVector(argptr, arglen);
-        let args = v32.map((x) => this.convertFromWisp(x));
+        const args = readArgs(argptr, arglen);
 
         let functionName = this.wisp.getString(strptr, strlen);
         let x = o[functionName].apply(o, args);
@@ -414,8 +423,7 @@ export class WASD {
 
       callFunction: guarded((id, argptr, arglen) => {
         let o = this.ext.get(id);
-        let v32 = this.wisp.getVector(argptr, arglen);
-        let args = v32.map((x) => this.convertFromWisp(x));
+        const args = readArgs(argptr, arglen);
 
         let x = o.apply(null, args);
         let y = this.convert(x);
