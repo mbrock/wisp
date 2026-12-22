@@ -69,7 +69,6 @@ pub fn init(old: *Heap) !Tidy {
             .era = old.era.flip(),
             .orb = old.orb,
             .cap = old.cap,
-            .v08 = old.v08,
             .kwd = old.kwd,
             .commonStrings = old.commonStrings,
             .base = old.base,
@@ -100,7 +99,6 @@ pub fn done(tidy: *Tidy) Heap {
     }
     if (Heap.nursery != 0 and tidy.minor) return tidy.promote();
     std.log.debug(";; gc era {any}", .{tidy.new.era});
-    tidy.old.v08 = .empty;
     tidy.old.pkgmap = .{};
     tidy.old.roots = .empty;
     tidy.old.pins = .{};
@@ -147,6 +145,9 @@ fn promote(tidy: *Tidy) Heap {
 
     young.orb = h.orb;
     young.vat = h.vat;
+    // Minors keep offsets into the shared byte pool. Only a full trace
+    // sees all live strings and can discard the rest of the pool.
+    young.v08 = h.v08;
     young.v32 = h.v32;
     young.era = h.era;
     young.generation = h.generation;
@@ -251,6 +252,8 @@ fn push(tidy: *Tidy, comptime tag: Tag, x: u32) !u32 {
 
     var new = if (tag == .v32)
         try tidy.new.newv32(try tidy.old.v32view(x))
+    else if (tag == .v08 and !tidy.minor)
+        try tidy.new.newv08(try tidy.old.v08slice(x))
     else
         try tidy.new.new(tag, try tidy.old.row(tag, x));
     if (Heap.nursery != 0 and tidy.minor)
@@ -434,8 +437,12 @@ test "tidy ephemeral strings" {
     try heap.set(.sym, .val, try heap.intern("X", heap.base), foo);
 
     const n1 = heap.vat.v08.list.len;
+    const bytes = heap.v08.items.len;
     try gc(&heap, &.{});
     const n2 = heap.vat.v08.list.len;
 
     try std.testing.expectEqual(n1 - 2, n2);
+    try std.testing.expectEqual(bytes - "barbaz".len, heap.v08.items.len);
+    const live = try heap.get(.sym, .val, try heap.intern("X", heap.base));
+    try std.testing.expectEqualStrings("foo", try heap.v08slice(live));
 }

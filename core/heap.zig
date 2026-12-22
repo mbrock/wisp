@@ -370,9 +370,7 @@ pub const Heap = struct {
 
     pub fn resetPressure(heap: *Heap) void {
         heap.allocated = 0;
-        // String bytes stay in place even on a full collection. Their
-        // accumulated size should not keep delaying the next collection.
-        heap.gc_budget = @max(min_budget, heap.bytesize() - heap.v08.items.len);
+        heap.gc_budget = @max(min_budget, heap.bytesize());
         if (nursery != 0) {
             // A tape has no generation metadata. Treat every loaded row as old.
             inline for (Wisp.pointerTags) |tag| {
