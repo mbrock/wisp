@@ -25,6 +25,10 @@ Both hosts run the same Lisp evaluator. The [[file:HOST.md][native HTTP server]]
 the Deno/WebAssembly development server share the Wisp router and
 the playground's file routes.
 
+Try [[file:web/press/README.md][Wisp Press]] with =make press= (Node 24 and Zig). Preview a native
+Lisp computation in your browser, approve a numbered landscape print,
+then kill the worker and recover the receipt without printing twice.
+
 Feel free to join the [[https://discord.gg/BeKtM3x687][Wisp Discord chat]] if you're interested
 in following the development work, hacking on the system, or
 chatting about Lisp, WebAssembly, and Zig.

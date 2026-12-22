@@ -80,6 +80,30 @@ pub fn main(init: std.process.Init) anyerror!void {
         defer orb.free(pretty);
         try stdout.print("{s}\n", .{pretty});
         try stdout.flush();
+    } else if (std.mem.eql(u8, cmd, "drive")) {
+        const input = args.next() orelse return help(stderr);
+        const output = args.next() orelse return help(stderr);
+        var heap = if (std.mem.eql(u8, input, "-"))
+            try Wisp.Heap.fromEmbeddedCore(orb, cap)
+        else
+            try Tape.load(orb, cap, input);
+        defer heap.deinit();
+
+        var buffer: [4096]u8 = undefined;
+        var reader = std.Io.File.stdin().readerStreaming(cap, &buffer);
+        const Step = @import("./step.zig");
+        while (try Sexp.readValueFromStream(&heap, &reader.interface)) |form| {
+            var run = Step.initRun(form);
+            const result = try Step.evaluate(&heap, &run, 0);
+            // Return the reply only once the staging file is complete. Only
+            // heap roots, not the temporary reply, belong in the next image.
+            const reply = try Sexp.printAlloc(orb, &heap, result);
+            defer orb.free(reply);
+            try @import("./tidy.zig").gc(&heap, &.{});
+            try Tape.save(&heap, output);
+            try stdout.print("{s}\n", .{reply});
+            try stdout.flush();
+        }
     } else if (std.mem.eql(u8, cmd, "serve")) {
         switch (@import("builtin").os.tag) {
             .linux, .macos => {
@@ -142,6 +166,7 @@ fn help(stderr: anytype) !void {
         \\Commands:
         \\
         \\  wisp run        run a program
+        \\  wisp drive INPUT|- OUTPUT   stage a tape after each form on stdin
         \\  wisp serve PORT APP.wisp [[NAME=]FILE ...]   serve routes on loopback
         \\  wisp repl       start a REPL
         \\  wisp core       save a boot core

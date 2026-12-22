@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wisp Press</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/client.mjs"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><svg viewBox="0 0 40 34" width="40" aria-hidden="true"><circle cx="22" cy="11" r="10" fill="#e4552d"/><path d="M1 23L12 9 21 20 29 14 39 23ZM1 26H39V29H1ZM1 31H39V33H1Z"/></svg>Wisp Press</div>
+    <span class="subtitle">A durable Lisp demo</span>
+    <button id="new">＋ New print</button>
+    <button id="copy" title="Anyone with the link can approve or recover this print" disabled>
+      <svg viewBox="0 0 24 24" width="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 14l4-4M8 11l-3 3a4 4 0 005 6l4-4M16 13l3-3a4 4 0 00-5-6l-4 4"/></svg>
+      <span>Copy link</span>
+    </button>
+  </header>
+  <div id="notice" role="status">Restoring the studio…</div>
+  <main hidden>
+    <figure>
+      <div class="mat"><div id="art"></div></div>
+      <figcaption><span id="caption"></span><span id="medium"></span></figcaption>
+    </figure>
+    <article>
+      <div aria-live="polite">
+        <div id="status" class="mono"></div>
+        <h1></h1>
+        <p id="description"></p>
+      </div>
+      <div id="options">
+        <div id="inks" role="group" aria-label="Proof ink"></div>
+        <label><input id="crash" type="checkbox" checked><span><b>Crash test</b><small>Kill the worker after printing, before it gets the receipt.</small></span></label>
+      </div>
+      <button id="action"></button>
+      <section>
+        <div class="row"><h2>Execution log</h2><span class="mono" id="count"></span></div>
+        <ol></ol>
+      </section>
+      <details>
+        <summary>Inside the Wisp program</summary>
+        <p id="explain"></p>
+        <pre></pre>
+        <a href="/press.wisp" target="_blank" rel="noopener">Read the full Lisp source ↗</a>
+      </details>
+    </article>
+  </main>
+  <footer>Open this link on another device to continue the same job. Anyone with the link can answer.</footer>
+</body>
+</html>

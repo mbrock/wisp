@@ -1,0 +1,66 @@
+;;; Each turn ends at a real effect boundary. The artist and the registrar
+;;; share a mailbox. Neither holds a file, browser object or database handle.
+(defvar *studio* (make-deck 2048))
+(defvar *receipts* (make-inbox 1))
+(defvar *artist* nil)
+(defvar *registrar* nil)
+(defvar *pending* nil)
+
+;;; Midpoint displacement. Each ridge contributes 129 heights, left to right.
+(defun ridge (roll left right span roughness acc)
+  (if (eq? span 1) (cons left acc)
+    (let ((mid (- (+ (/ (+ left right) 2) (call roll (+ 1 (* 2 roughness)))) roughness))
+          (width (/ span 2)) (noise (/ (* 3 roughness) 5)))
+      (ridge roll left mid width noise
+        (ridge roll mid right width noise acc)))))
+
+(defun survey (seed)
+  (let* ((n seed)
+         (roll (fn (limit) (set! n (mod (+ 17 (* n 1721)) 65521)) (mod n limit)))
+         (lines (map (fn (y)
+                       (let ((a (+ y (call roll 70))) (b (+ y (call roll 70))))
+                         (ridge roll a b 128 85 (list b))))
+                     '(182 249 316 383 450 517))))
+    (vector-from-list (apply #'append lines))))
+
+(defun separate-inks (seed terrain ink)
+  (assert (includes? '(0 1 2) ink))
+  (let ((x (+ (vector-get (vector 530 272 443) ink) (mod seed 60)))
+        (y (vector-get (vector 152 185 104) ink)))
+    (vector-append (vector seed (function-call-count #'survey) ink x y) terrain)))
+
+(defun make-print (seed)
+  (let* ((terrain (survey seed))
+         (ink (perform! (list :approve seed)))
+         (plate (separate-inks seed terrain ink))
+         (number (perform! (list :issue plate))))
+    (send-message! *receipts* (cons number plate))))
+
+(defun register-print ()
+  (let ((receipt (head (receive! *receipts*))))
+    (assert (< 0 (head receipt)))
+    (vector-append (vector 2 (head receipt)) (tail receipt))))
+
+(defun press-settle ()
+  (let ((state (pump! *studio* 0 5000)))
+    (assert (not (eq? state :limit)))
+    (assert (not (eq? :failed (engine-state *artist*))))
+    (assert (not (eq? :failed (engine-state *registrar*))))
+    (if (eq? state :done) (engine-value *registrar*)
+      (do (set! *pending* (claim-operation! *artist*))
+          (let ((request (operation-request *pending*)))
+            (ecase (head request)
+              (:approve (vector 0 0 (second request) (function-call-count #'survey)))
+              (:issue (vector-append (vector 1 0) (second request)))))))))
+
+(defun start-press (seed)
+  (assert (not *artist*))
+  (set! *registrar* (spawn! *studio* #'register-print))
+  (set! *artist* (spawn! *studio* (fn () (make-print seed))))
+  (press-settle))
+
+(defun press-answer (kind value)
+  (assert (eq? kind (head (operation-request *pending*))))
+  (assert (complete-operation! *pending* value))
+  (set! *pending* nil)
+  (press-settle))
