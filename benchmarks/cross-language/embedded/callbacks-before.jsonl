@@ -1,0 +1,9 @@
+{"requests":0,"phase":"before","bytes":952419,"pins":7,"externals":23,"strings":21247,"wasm":20512768,"rss":67141632}
+{"requests":0,"phase":"after","bytes":95519,"pins":7,"externals":14,"strings":21247,"wasm":20512768,"rss":67141632}
+{"requests":100,"phase":"before","bytes":243055,"pins":207,"externals":423,"strings":26547,"wasm":21168128,"rss":73113600}
+{"requests":100,"phase":"after","bytes":232419,"pins":207,"externals":414,"strings":26547,"wasm":21168128,"rss":73113600}
+{"requests":500,"phase":"before","bytes":822351,"pins":1007,"externals":2048,"strings":47747,"wasm":22872064,"rss":81842176}
+{"requests":500,"phase":"after","bytes":780019,"pins":1007,"externals":2014,"strings":47747,"wasm":23330816,"rss":82382848}
+{"requests":1000,"phase":"before","bytes":1517875,"pins":2007,"externals":4055,"strings":74247,"wasm":25952256,"rss":91918336}
+{"requests":1000,"phase":"after","bytes":1464519,"pins":2007,"externals":4014,"strings":74247,"wasm":27066368,"rss":92459008}
+{"requests":1000,"phase":"unpin","bytes":148519,"pins":7,"externals":14,"strings":74247,"wasm":27066368,"rss":92999680}

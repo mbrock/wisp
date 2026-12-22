@@ -6,7 +6,7 @@ From `core`, try `zig build -Doptimize=ReleaseFast -Dbytecode`. Omit `-Dbytecode
 
 ## The VM was paying for objects it never allocated
 
-The original evaluator collected every 100,000 steps. The compiler estimated those steps even when it ran entirely in registers. The new [heap](../../core/heap.zig) charges the logical bytes of rows and vector payloads, including new string bytes. The budget spans evaluations. After a full collection it equals the larger of 1 MiB and the surviving heap excluding string payloads. Those payloads still accumulate in place. This change does not reclaim them.
+The original evaluator collected every 100,000 steps. The compiler estimated those steps even when it ran entirely in registers. The [heap](../../core/heap.zig) charges the logical bytes of rows and vector payloads, including new string bytes. The budget spans evaluations. These experiments excluded the then-permanent string pool from the surviving size. Since the [HTTP retention study](../cross-language/embedded/README.md#three-different-owners-kept-memory-alive), full collections copy live strings and include their bytes in the surviving size, with a 1 MiB minimum budget. Minor collections preserve string offsets.
 
 [Source](../../core/step.zig) checks pressure between unbounded transitions; the [VM](../../core/bytecode.zig) checks at callee entry with known live registers. Neither needs estimated step charges. Finite fuel still counts actual source transitions. Inhibition postpones collection, and explicit GC still traces the whole heap.
 

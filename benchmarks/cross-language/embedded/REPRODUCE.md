@@ -4,6 +4,8 @@ Run from the Wisp repository root. To read the archived samples without any runt
 
 ```sh
 b=benchmarks/cross-language/embedded
+python3 -B "$b/requests.py" --callbacks
+python3 -B "$b/requests.py" --trace
 python3 -B "$b/measure.py" --effects
 python3 -B "$b/effects.py"
 python3 -B "$b/requests.py" --effects
@@ -17,6 +19,91 @@ cat "$b/heap.jsonl"
 ```
 
 The remaining commands replace the samples. Use Bash in a fresh checkout with full Git history. On this Linux Xeon guest I used Zig 0.16.0, GCC 14.2 for the script engines, Python 3.13.5, Deno 2.9.6 and V8 15.0.245.2. Adjust CPU affinity to suit the machine. Affinity does not isolate the VM from other tenants or control CPU frequency.
+
+## Trace callbacks and slow requests
+
+Use an isolated machine. The development server listens on all interfaces and supports live evaluation. These commands prepare disposable servers from the exact revisions used. The browser entry point changed, so serve the same `index.js` fixture everywhere. It is data here, never executed by the HTTP client.
+
+```bash
+set -euo pipefail
+b=$PWD/benchmarks/cross-language/embedded
+d=$PWD/.amp/in/orb-backup/replicate-callbacks
+for pair in before:d396fc3 pins:9da92fd bridge:9da92fd after:c5cd1a8; do
+  dst=$d/${pair%:*}; mkdir -p "$dst/core/zig-out/bin"
+  git archive "${pair#*:}" web | tar -x -C "$dst"
+  cp web/index.js "$dst/web/"
+done
+for pair in before:d396fc3 after:c5cd1a8; do
+  dst=$d/${pair%:*}
+  git archive "${pair#*:}" core | tar -x -C "$dst"
+  gzip -dc "$b/effects-boot.core.gz" > "$dst/core/boot.core"
+  (cd "$dst/core" && zig build -Dreuse-boot -Dbytecode -Doptimize=ReleaseFast)
+done
+cp "$d/before/core/zig-out/bin/wisp.wasm" "$d/pins/core/zig-out/bin/"
+cp "$d/after/core/zig-out/bin/wisp.wasm" "$d/bridge/core/zig-out/bin/"
+deno run --allow-read web/callbacks.mjs "$d/after/core/zig-out/bin/wisp.wasm"
+deno run web/wasi-test.mjs
+```
+
+First, with port 8765 free, run the self-contained retention checks. Only the baseline ends with a diagnostic release. For the last two, a batch of 32 concurrent GETs starts the final 9,000 requests.
+
+```bash
+for name in before pins bridge after; do
+  args=()
+  case $name in pins) args=(--released);; bridge|after) args=(--steady);; esac
+  (cd "$d/$name/web" && cat server.js "$b/heap-check.js" > check.js &&
+    taskset -c 4 deno run --allow-read=.,../core/zig-out/bin \
+      --allow-net=0.0.0.0:8765,127.0.0.1:8765 check.js dev-server.wisp "${args[@]}") |
+    grep '^{"requests"' > "$d/callbacks-$name.jsonl"
+done
+for pair in after:8767 pins:8768 bridge:8769; do
+  sed -i "s/(serve-http 8765/(serve-http ${pair#*:}/" "$d/${pair%:*}/web/dev-server.wisp"
+done
+```
+
+Start `before:8765`, `after:8767`, `pins:8768`, `bridge:8769` and the JS control separately, in terminals or supervised orb services. Wait for the listening messages. Use a new process for each repeat and no readiness GETs.
+
+```bash
+# Set name and port for each Wisp server.
+(cd "$d/$name/web" && taskset -c 4 deno run --allow-read=.,../core/zig-out/bin \
+  --allow-net=0.0.0.0:$port server.js dev-server.wisp)
+(cd web && taskset -c 4 deno run --allow-read=. --allow-net=127.0.0.1:8766 "$b/files.js")
+taskset -c 6 python3 -B "$b/requests.py" --callbacks --measure > "$b/callbacks.csv"
+# Restart all five, then repeat with output callbacks-repeat.csv.
+```
+
+For the separate server memory runs use `bridge`, a copy of `bridge` with **only** `wasi.js` from `after`, and `after`, one at a time. Insert the probe with `sed "/^wasd.setWisp(wisp)/r $b/server-memory.js" server.js > memory.js` in that server's web directory. Use `memory.js` instead of `server.js` and add `--v8-flags=--expose-gc` to `deno run`. Redirect output to a file; keep the six lines starting with `{"requests":`. These are `callbacks-memory.jsonl`, `callbacks-flushed.jsonl` and `callbacks-steady.jsonl`, respectively.
+
+For the sampling run use `after` with `http-cpu.js` inserted instead of `server-memory.js` and `--allow-sys` instead of the GC flag for Deno's in-process inspector. Keep the JSON line starting with `{"samples":`. Use this client from the repository root, setting `port` to the server's port and `mode` to `cpu` or `memory`:
+
+```bash
+taskset -c 6 python3 - "$port" "$mode" <<'PY'
+from http.client import HTTPConnection
+from pathlib import Path
+import sys
+c = HTTPConnection('127.0.0.1', int(sys.argv[1]), timeout=5)
+paths, rounds = (['', 'index.js', 'demo.wisp'], 2100) if sys.argv[2] == 'cpu' else ([''], 30000)
+files = {n: Path('web', n or 'index.html').read_bytes() for n in paths}
+for _ in range(rounds):
+    for n, body in files.items():
+        c.request('GET', '/' + n)
+        r = c.getresponse()
+        assert r.status == 200 and r.read() == body
+PY
+```
+
+Finally, stop all servers. Instrument only `before` and `after`. Run these two with `trace.js` instead of `server.js` and no inspector or exposed GC. `x-trace` carries nanoseconds for dispatch, resume, handler, minor and full GC plus the pin count after settlement. The single-client restriction makes the association unambiguous.
+
+```bash
+for name in before after; do
+  (cd "$d/$name/core" && patch -p1 < "$b/http-gc.patch" &&
+    zig build -Dreuse-boot -Dbytecode -Doptimize=ReleaseFast)
+  (cd "$d/$name/web" && sed "/^const wasd = new WASD/r $b/http-trace.js" server.js > trace.js)
+done
+# Start the two trace servers, then:
+taskset -c 6 python3 -B "$b/requests.py" --trace --measure > "$b/callbacks-trace.csv"
+python3 -B "$b/requests.py" --trace
+```
 
 ## Prepare the inputs and engines
 
@@ -93,6 +180,7 @@ for pair in vm:8765 fx:8767 route:8768; do
   if [ "$mode" = route ]; then rev=57bde63; wasm=fx; fi
   mkdir -p "$dst/core/zig-out/bin"
   git archive "$rev" web | tar -x -C "$dst"
+  cp web/index.js "$dst/web/"
   sed -i "s/(serve-http 8765/(serve-http $port/" "$dst/web/dev-server.wisp"
   cp "$dest/bc-$wasm/bin/wisp.wasm" "$dst/core/zig-out/bin/"
 done
@@ -315,6 +403,7 @@ Use the original source tree for both the timed Wisp server and the heap probe. 
 ```bash
 mkdir -p "$out/base"
 git archive "$base" core web | tar -x -C "$out/base"
+cp web/index.js "$out/base/web/"
 (cd "$out/base/core" && zig build -Doptimize=ReleaseFast)
 ```
 

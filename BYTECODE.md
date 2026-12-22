@@ -6,7 +6,7 @@ Try `zig build -Dbytecode -Doptimize=ReleaseFast` in `core`. The [VM](core/bytec
 
 ## A prompt can stay private until a handler needs its continuation
 
-The [application comparison](benchmarks/cross-language/embedded/README.md) separates three cases. A router hit still makes eight logical captures but now completes in one entry with zero exits. A handler that resumes through 64 additions needs real frames and takes 10.6 µs per request, down from 41.7 µs. On the actual Wasm server, median GET latency fell 9–11% while p99 rose in both runs.
+The [application comparison](benchmarks/cross-language/embedded/README.md) separates three cases. A router hit still makes eight logical captures but now completes in one entry with zero exits. A handler that resumes through 64 additions needs real frames and takes 10.6 µs per request, down from 41.7 µs. The original Wasm server comparison improved the median but missed the tail. Releasing settled callbacks, compacting string bytes and fixing output brought p99 down 26–33% in a separate paired comparison. Only seven of the final trace's 120 slowest GETs overlapped Wisp GC.
 
 `CALL-WITH-PROMPT` links a suspended caller to the previous delimiter. `SEND-WITH-DEFAULT!` searches only that chain. On a match the VM publishes the crossed segments, excluding the matching delimiter, into a normal [snapshot](core/continuation.zig). The handler runs outside the delimiter. Only a complete two-instruction handler returning a literal or its first argument can omit the snapshot. An unused parameter name alone proves nothing: `env` or another closure could expose it. On a miss, an unsupported target or an actual resume, the VM hands the evaluated operands back to source.
 

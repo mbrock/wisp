@@ -1,0 +1,17 @@
+--- a/step.zig
++++ b/step.zig
+@@ -1096,4 +1096,7 @@
++extern "dom" fn gcEvent(kind: u32) void;
++
+ pub fn collect(step: *Step, roots: ?Bytecode.Roots) !void {
++    if (Wisp.browser) gcEvent(0);
+     const h = step.heap;
+     const started = if (comptime Profile.time_gc) Profile.beginGc(h.cap, h.bytesize()) else 0;
+     defer Profile.leaveGc();
+@@ -1111,5 +1114,6 @@
+         try step.moveRoots(&gc, roots);
+     }
+     h.* = gc.done();
++    if (Wisp.browser) gcEvent(if (gc.minor) 1 else 2);
+     if (comptime Profile.time_gc) Profile.finishGc(h.cap, started, h.bytesize());
+ }

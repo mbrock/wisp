@@ -17,13 +17,15 @@ for (let retry = 0; ; retry++) {
   }
 }
 
-// Record only callback handles exported during these completed requests.
+// Only the historical diagnostic retains a list of exported handles.
 const pins = new Set();
-const convert = wasd.convertFromWisp.bind(wasd);
-wasd.convertFromWisp = x => {
-  if ((x >>> 27) === 0x1f) pins.add(x >>> 0);
-  return convert(x);
-};
+if (!Deno.args.includes('--steady') && !Deno.args.includes('--released')) {
+  const convert = wasd.convertFromWisp.bind(wasd);
+  wasd.convertFromWisp = x => {
+    if ((x >>> 27) === 0x1f) pins.add(x >>> 0);
+    return convert(x);
+  };
+}
 
 function collect() {
   if ((wisp.api.wisp_heap_tidy(wisp.heap) >>> 0) !== wisp.sys.nil) {
@@ -36,7 +38,8 @@ function sample(requests, phase) {
   console.log(JSON.stringify({
     requests, phase, bytes: api.wisp_heap_bytesize(heap),
     pins: api.wisp_heap_pin_count(heap), externals: wasd.ext.size,
-    strings: api.wisp_heap_v08_len(heap), rss: Deno.memoryUsage().rss,
+    strings: api.wisp_heap_v08_len(heap), wasm: api.memory.buffer.byteLength,
+    rss: Deno.memoryUsage().rss,
   }));
 }
 for (let n = 0; n <= 1000; n++) {
@@ -47,9 +50,18 @@ for (let n = 0; n <= 1000; n++) {
     sample(n, 'after');
   }
 }
-// Diagnostic only. Arbitrary applications can have outstanding callbacks.
-for (const pin of pins) wisp.freePin(pin);
-collect();
-sample(1000, 'unpin');
+if (Deno.args.includes('--steady')) {
+  // Exercise simultaneous reads, then let automatic collection run alone.
+  await Promise.all(Array.from({ length: 32 }, checkPage));
+  for (let n = 1033; n <= 10000; n++) await checkPage();
+  sample(10000, 'before');
+  collect();
+  sample(10000, 'after');
+} else if (!Deno.args.includes('--released')) {
+  // Diagnostic only for the historical server, with no outstanding work.
+  for (const pin of pins) wisp.freePin(pin);
+  collect();
+  sample(1000, 'unpin');
+}
 await checkPage();
 Deno.exit(0);

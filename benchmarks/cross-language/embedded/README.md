@@ -1,4 +1,49 @@
-# Wisp runs the original two-prompt router in one bytecode entry
+# Wisp serves files in 0.41–0.42 ms without retaining completed requests
+
+**p99 fell 33% and 26% in two fresh processes.** Releasing promise callbacks helped the tail. Most of the median improvement came later, when the router stopped formatting two debug records per request. The fixed server returned to exactly 79,219 logical bytes after 30,000 GETs. The simpler JavaScript handler still wins on latency.
+
+## The median and the tail improved for different reasons
+
+Milliseconds, first run / fresh-process repeat. Each run shuffled 20 blocks of 150 sequential keep-alive GETs per server after 150 warmups. The client checked status, headers and every byte of `/`, `/index.js` and `/demo.wisp`. Same files and Deno 2.9.6 throughout. The Wasm builds use Zig 0.16.0 ReleaseFast, bytecode, a 1 MiB nursery and the same boot image. [Run](callbacks.csv) · [Repeat](callbacks-repeat.csv) · [Reproduce](REPRODUCE.md#trace-callbacks-and-slow-requests)
+
+| Server | Median | p95 | p99 |
+|---|---:|---:|---:|
+| Previous router (`d396fc3`) | 0.458 / 0.478 | 0.814 / 0.991 | 2.280 / 2.539 |
+| New promise bridge, old Wasm | 0.466 / 0.488 | 0.783 / 0.946 | 1.804 / 2.162 |
+| Also compact strings and unwind host errors | 0.471 / 0.496 | 0.785 / 0.961 | 1.848 / 2.165 |
+| Also fix output, drop debug prints and release socket listeners | **0.405 / 0.423** | **0.647 / 0.895** | **1.536 / 1.878** |
+| Deno JS control | 0.175 / 0.189 | 0.287 / 0.330 | 0.455 / 0.526 |
+
+With the bridge alone p99 fell 21% and 15%, but the median rose about 2%. Compaction fixed memory growth without a visible speed win. The final step cut median latency 14–15% relative to the preceding row. No sockets connected during these measurements. The former router called `print` twice on every request, even in ReleaseFast. The old output adapter hid both lines. The final server still logs errors and startup.
+
+Against the first row the overall median fell about 12%. **Outliers remain:** the worst response in the second run took 18.84 ms versus 18.61 ms before. Only 30 observations per run lie above p99. These are warm loopback latencies, not throughput, and they do not diagnose the smaller p99 change in the earlier VM experiment retroactively.
+
+## The worst old pause was real, but most slow requests did not collect
+
+A [separate trace](callbacks-trace.csv) bracketed `Step.collect` in Wasm, timed both `wisp_call` entries and the enclosing Deno handler, and paired each response with its client clock. Over 12,000 GETs per server, time inside Wisp collections fell **228 → 35 ms**. The four previous full traces took 5.23, 9.85, 19.58 and 41.25 ms as pins accumulated. The last accounted for 41.25 of the worst 42.35 ms GET. The final server had two full traces (5.79 and 0.49 ms). Median time in minor GC on requests that had one fell from 1.16 to 0.15 ms.
+
+| Slowest 120 GETs per server | With Wisp GC | Mean total | GC | Other time in calls | Handler outside calls | Outside handler |
+|---|---:|---:|---:|---:|---:|---:|
+| Previous | 33 | 6.19 ms | 1.16 | 2.18 | 0.16 | 2.70 |
+| Final | 7 | 3.43 ms | 0.19 | 1.40 | 0.13 | 1.71 |
+
+These are **means within the slowest 1%**, not percentiles to add together. Calls include synchronous JS imports. The gap includes scheduling and the portion of the file wait outside those calls. The remainder includes the HTTP stack, client and instrumentation. Clocks measure elapsed time, including preemption. The slowest final GET took 13.41 ms, of which 11.33 ms fell outside the handler. It had no Wisp GC.
+
+## The next targets are bridge copies and recompilation
+
+A separate [V8 sampling profile](callbacks-cpu.json) during 6,000 GETs attributed 4,560 non-idle leaf hits: 2,064 in Wasm (45%), 774 in `wisp.js` (17%) and 569 in the native asynchronous file-read operation (12%). The rest include Deno, V8 and HTTP. Four of 8,442 samples lacked a leaf hit and 3,878 were idle. These counts describe typical work, not the cause of any individual stall.
+
+`getVector` alone had 264 hits. It builds an array, slices it, then maps it before the caller converts each argument. Measure removing redundant copies while preserving a stable snapshot across JS reentry. `bytecode.Compiler.*` had 362 hits. The VM drops plans across browser jets; measure how often it rebuilds identical code before changing invalidation. Neither improvement would remove the 50% of slow-request time spent outside the handler.
+
+## Three different owners kept memory alive
+
+1. Each `/` request left two pinned continuations and four JS objects reachable. At 1,000 requests, [releasing just those pins](callbacks-before.jsonl) and collecting took the heap from 1,464,519 to 148,519 bytes. The [bridge](../../../web/js.wisp) now releases each fresh pin even when its handler never runs. Persistent listeners survive until explicitly released. The HTTP listener is the sole remaining pin.
+2. With [only that web change](callbacks-pins.jsonl), the heap still grew 53 bytes per `/` because the collector saved the entire string buffer. Full collections now copy live bytes; minors preserve offsets. The [intermediate](callbacks-bridge.jsonl) and [final](callbacks-after.jsonl) heaps each returned to their own exact baseline through 10,000 GETs, including 32 outstanding at once. The final one held eight JS objects and 6,995 string bytes.
+3. The WASI writer searched only byte zero for a newline. A [server-only probe](callbacks-memory.jsonl) found 60,082 queued output chunks after 30,000 GETs. Changing [only the writer](callbacks-flushed.jsonl) drained all of them with both prints still enabled. After V8 GC the JS heap used 3.97 MB instead of 16.55 MB. On the [final server](callbacks-steady.jsonl) it used 3.91 MB. RSS rose from 60 to 137 MB, but changed less than 1 MB between 20,000 and 30,000 requests. Reserved memory is not live heap.
+
+The [callback checks](../../../web/callbacks.mjs) also cover rejection, JS throws, collection during two pending promises, nested waits, repeated listeners and sockets that never open. Chromium held 37 pins connected and 34 between connections across five reconnects. Arbitrary user callbacks still need an owner. A never-settling promise can hold its pins, and the 27-bit pin ID counter still imposes a lifetime limit.
+
+## The original two-prompt router fits in one bytecode entry
 
 **A late hit fell from 25.7 to 7.43 µs, a miss from 21.7 to 4.78 µs.** The [native router](../../../core/lisp/repo-benchmarks.wisp) still walks lists and uses the same effects. QuickJS takes 1.08 µs for the hit with arrays and ordinary returns. The gap is now 6.9×. On the Git summary the two are effectively tied.
 
@@ -43,7 +88,7 @@ The same three static files ran through the real Wasm development server in Deno
 | New VM, original web code | 0.531 / 0.583 | 1.057 / 1.156 | 2.378 / 2.615 |
 | New VM and route helper | 0.490 / 0.560 | 0.929 / 1.053 | 2.433 / 2.688 |
 
-Median latency fell 9–11% overall. The early `/demo.wisp` match barely changed or got slightly slower. The late `/` match fell from 0.570 to 0.492 ms and from 0.639 to 0.563 ms. **p99 rose in both runs.** These timings include the bridge, file reads and HTTP. They don't measure concurrent throughput or isolate pauses. The separate missing-route check now returns `404 no route` instead of 500: the bridge handles empty argument vectors and the router sends the result to `:respond`. Callback pin ownership remains a separate problem.
+Median latency fell 9–11% overall. The early `/demo.wisp` match barely changed or got slightly slower. The late `/` match fell from 0.570 to 0.492 ms and from 0.639 to 0.563 ms. **p99 rose in both runs.** These timings include the bridge, file reads and HTTP. They don't measure concurrent throughput or isolate pauses. The separate missing-route check now returns `404 no route` instead of 500: the bridge handles empty argument vectors and the router sends the result to `:respond`. All three builds predate the callback fix.
 
 ## Earlier comparison: the nursery helped the allocation-heavy VM
 
@@ -76,7 +121,7 @@ One client requested the same three files from four Deno servers in shuffled blo
 
 Bytecode cut median latency by about 23% with the nursery. Among VM builds the medians were nearly identical, but the nursery brought p99 down in both runs. These are sequential end-to-end latencies with warm files. They do not isolate individual GC pauses or measure concurrent throughput.
 
-**Collection now runs during ordinary callbacks, but pins still grow.** In the separate probe, after 1,000 completed requests the VM held 1.97 MB before explicit collection, versus 38.80 MB in the historical probe below. After collection both held exactly 1,508,214 logical bytes and 2,007 pins. Releasing only the 2,000 new pins and collecting left 148,214 bytes. The collector must retain pinned callbacks. The host needs to release them when their promises settle.
+**This version collected during ordinary callbacks, but pins still grew.** In the separate probe, after 1,000 completed requests the VM held 1.97 MB before explicit collection, versus 38.80 MB in the historical probe below. After collection both held exactly 1,508,214 logical bytes and 2,007 pins. Releasing only the 2,000 new pins and collecting left 148,214 bytes.
 
 ## Historical baseline: source with the step clock
 
@@ -147,6 +192,6 @@ Wisp's Deno process went from 83,464 to 456,868 KiB RSS over the HTTP run includ
 | 1,000 requests | 1,508,214 | 2,007 | 4,014 |
 | Release only handles exported during those requests and collect again | 148,214 | 7 | 14 |
 
-The last collection reclaimed **1,360,000 logical bytes**. The remaining 53,000 bytes match growth in the byte buffer that the collector preserves wholesale. RSS did not fall. The probe served and checked another page after releasing the handles. A blanket release would be unsafe with outstanding work.
+The last collection reclaimed **1,360,000 logical bytes**. The remaining 53,000 bytes match growth in the byte buffer that the old collector preserved wholesale. RSS did not fall. The probe served and checked another page after releasing the handles. A blanket release would be unsafe with outstanding work.
 
-In that build callbacks inhibited collection throughout the call. The current [web jet guard](../../../core/step.zig) protects only synchronous reentry. [The promise bridge](../../../web/js.wisp) still pins both success and error callbacks. Give those pins a lifetime tied to settlement, including the callback that never fires. Test concurrent requests, errors and deliberately persistent callbacks. This is a different retention path from the Lisp handler capturing old continuations.
+In that build callbacks inhibited collection throughout the call. The current [web jet guard](../../../core/step.zig) protects only synchronous reentry. The promise pin leak was a separate retention path from the Lisp handler capturing old continuations.

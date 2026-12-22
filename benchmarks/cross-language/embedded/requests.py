@@ -15,7 +15,12 @@ if '--nursery' in sys.argv:
     PORTS = {'bc-vm': 8765, 'js': 8766, 'bc-source': 8767, 'bc-full': 8768}
 elif '--effects' in sys.argv:
     PORTS = {'bc-vm': 8765, 'bc-fx': 8767, 'bc-fx-route': 8768}
-BLOCKS = 20
+elif '--callbacks' in sys.argv:
+    PORTS = {'before': 8765, 'js': 8766, 'after': 8767, 'pins': 8768, 'bridge': 8769}
+elif '--trace' in sys.argv:
+    PORTS = {'before': 8765, 'after': 8767}
+TRACE = ['dispatch', 'resume', 'handler', 'minor', 'full', 'pins'] if '--trace' in sys.argv else []
+BLOCKS = 80 if TRACE else 20
 REPEATS = 50
 
 
@@ -24,7 +29,7 @@ def measure():
     clients = {name: HTTPConnection('127.0.0.1', port, timeout=5) for name, port in PORTS.items()}
     rng = random.Random(4651)
     writer = csv.writer(sys.stdout, lineterminator='\n')
-    writer.writerow(['block', 'engine', 'path', 'ns'])
+    writer.writerow(['block', 'engine', 'path', 'ns', *TRACE])
     for block in range(-1, BLOCKS):
         paths = list(TYPES) * REPEATS
         rng.shuffle(paths)
@@ -40,9 +45,11 @@ def measure():
                 assert response.getheader('content-type') == TYPES[path]
                 assert response.getheader('cache-control') == 'no-store'
                 if block >= 0:
-                    writer.writerow([block, engine, path, elapsed])
-    if 'bc-fx-route' in clients:
-        client = clients['bc-fx-route']
+                    trace = response.getheader('x-trace').split(',') if TRACE else []
+                    assert len(trace) == len(TRACE)
+                    writer.writerow([block, engine, path, elapsed, *trace])
+    if not TRACE and ('bc-fx-route' in clients or 'after' in clients):
+        client = clients.get('after') or clients['bc-fx-route']
         client.request('GET', '/nonexistent')
         response = client.getresponse()
         assert response.status == 404 and response.read() == b'no route'
@@ -52,12 +59,30 @@ def analyze(filename):
     with (HERE / filename).open() as f:
         rows = list(csv.DictReader(f))
     assert len(rows) == BLOCKS * len(PORTS) * len(TYPES) * REPEATS
-    print(filename, 'server path p50_ms p95_ms p99_ms max_ms')
+    print(filename, 'server path p50_ms p95_ms p99_ms p99.9_ms max_ms')
     for engine in PORTS:
         for path in [*TYPES, 'all']:
             times = sorted(int(r['ns']) / 1e6 for r in rows if r['engine'] == engine and path in (r['path'], 'all'))
             assert len(times) == BLOCKS * REPEATS * (len(TYPES) if path == 'all' else 1)
-            print(engine, path, *(round(times[ceil(len(times) * p) - 1], 3) for p in (.5, .95, .99, 1)))
+            print(engine, path, *(round(times[ceil(len(times) * p) - 1], 3) for p in (.5, .95, .99, .999, 1)))
+        if TRACE:
+            trace = [{k: int(r[k]) for k in ['ns', *TRACE]} for r in rows if r['engine'] == engine]
+            for r in trace:
+                r['gc'] = r['minor'] + r['full']
+                r['calls'] = r['dispatch'] + r['resume'] - r['gc']
+                r['gap'] = r['handler'] - r['dispatch'] - r['resume']
+                r['outside'] = r['ns'] - r['handler']
+                assert min(r.values()) >= 0
+            print('pins', trace[0]['pins'], trace[-1]['pins'], 'GC ms', sum(r['gc'] for r in trace) / 1e6)
+            for key in ('minor', 'full'):
+                pauses = sorted(r[key] / 1e6 for r in trace if r[key])
+                if pauses:
+                    print(key, len(pauses), 'p50/max ms', pauses[(len(pauses)-1)//2], pauses[-1])
+            tail = sorted(trace, key=lambda r: r['ns'])[-len(trace)//100:]
+            for label, group in [('all', trace), ('slowest 1%', tail)]:
+                print(label, 'with GC', sum(r['gc'] > 0 for r in group), 'of', len(group), 'mean ms',
+                      {k: round(sum(r[k] for r in group)/len(group)/1e6, 4)
+                       for k in ('ns', 'gc', 'calls', 'gap', 'outside')})
 
 
 if __name__ == '__main__':
@@ -69,5 +94,10 @@ if __name__ == '__main__':
     elif '--effects' in sys.argv:
         analyze('effects-requests.csv')
         analyze('effects-repeat.csv')
+    elif '--callbacks' in sys.argv:
+        analyze('callbacks.csv')
+        analyze('callbacks-repeat.csv')
+    elif '--trace' in sys.argv:
+        analyze('callbacks-trace.csv')
     else:
         analyze('requests.csv')
