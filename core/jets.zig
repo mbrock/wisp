@@ -24,23 +24,23 @@ pub const Webs = @import("./jets-web.zig");
 const Wisp = @import("./wisp.zig");
 const Step = @import("./step.zig");
 
-pub const core_jet_count =
-    std.meta.declarations(Ctls).len +
-    std.meta.declarations(Funs).len;
+// Tapes store jet numbers, including references captured by browser code.
+// Keep the original web range reserved even in the native boot generator.
+const web_start = 105;
+const web_end = web_start + std.meta.declarations(Webs).len;
+
+pub fn isWeb(idx: usize) bool {
+    return idx >= web_start and idx < web_end;
+}
+
+fn unavailable(_: *Step) anyerror!void {
+    return error.AccessDenied;
+}
 
 pub const jets = blk: {
-    // We generate the boot core without the web jets.  So the
-    // boot core contains references to indices in this array,
-    // and those need to be stable.  That's why we add the web
-    // jets AFTER the basic jets.
-    if (Wisp.browser) {
-        break :blk makeOpArray(Ctls, .ctl) ++
-            makeOpArray(Funs, .fun) ++
-            makeOpArray(Webs, .fun);
-    } else {
-        break :blk makeOpArray(Ctls, .ctl) ++
-            makeOpArray(Funs, .fun);
-    }
+    const core = makeOpArray(Ctls, .ctl) ++ makeOpArray(Funs, .fun);
+    const web: [web_end - web_start]Op = if (Wisp.browser) makeOpArray(Webs, .fun) else @splat(.{ .txt = "", .ilk = .fun, .tag = .f0, .fun = unavailable, .ambient = true });
+    break :blk core[0..web_start].* ++ web ++ core[web_start..].*;
 };
 
 const std = @import("std");
@@ -149,10 +149,13 @@ fn makeOpArray(
 
 test "ops" {
     try expectEqual(jets[0].txt, "QUOTE");
+    try expectEqualStrings("READ-FROM-STRING-STREAM!", jets[104].txt);
+    try expectEqualStrings("ADVANCE-RUN!", jets[122].txt);
 }
 
 pub fn load(heap: *Wisp.Heap) !void {
     inline for (jets, 0..) |jet, i| {
+        if (comptime !Wisp.browser and isWeb(i)) continue;
         const sym = try heap.intern(jet.txt, heap.base);
         try heap.set(.sym, .fun, sym, Wisp.Imm.make(.jet, i).word());
     }
@@ -161,7 +164,7 @@ pub fn load(heap: *Wisp.Heap) !void {
 pub fn loadWeb(heap: *Wisp.Heap) !void {
     if (!Wisp.browser) return;
 
-    inline for (jets[core_jet_count..], core_jet_count..) |jet, i| {
+    inline for (jets[web_start..web_end], web_start..) |jet, i| {
         const sym = try heap.intern(jet.txt, heap.base);
         try heap.set(.sym, .fun, sym, Wisp.Imm.make(.jet, i).word());
     }

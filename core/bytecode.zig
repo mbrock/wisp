@@ -998,10 +998,7 @@ pub fn enter(cache: *Cache, step: *Step, fun: u32, args: []const u32) !?Result {
                 // The next callee may need slots beyond its supplied operands
                 // for omitted optionals before we can exit to source here.
                 if (depth == max_frames or base + max_slots + max_args > words.len) break;
-                if (h.service) |service| {
-                    try service.check();
-                    if (service.shouldYield()) break;
-                }
+                if (try step.shouldYield()) break;
                 if (h.needsCollection()) {
                     // Don't retain the source caller's last operand or
                     // environment across a long tail-recursive loop.

@@ -872,7 +872,7 @@ fn invokeJetValues(step: *Step, jet: u32, args: []u32) !void {
     if (def.ambient and step.heap.service != null) return error.AccessDenied;
     // JS can synchronously call Wisp with an outer run and borrowed words
     // still on the stack. Ordinary top-level event handlers can collect.
-    const web = Wisp.browser and idx >= Jets.core_jet_count;
+    const web = Wisp.browser and Jets.isWeb(idx);
     const was_inhibited = step.heap.inhibit_gc;
     if (web) step.heap.inhibit_gc = true;
     defer if (web) {
@@ -1028,6 +1028,88 @@ pub fn evaluateUntilSpecificContinuation(
     return evaluateLoop(heap, run, limit, breakpoint, false);
 }
 
+pub const Slice = struct {
+    parent: ?*Slice,
+    ptr: u32,
+    run: *Run,
+    remaining: u32,
+    collect_at: usize,
+};
+
+fn checkIdle(heap: *Heap, ptr: u32) !void {
+    if (tagOf(ptr) != .run) return error.ExpectedRun;
+    var cursor = heap.driving;
+    var depth: usize = 0;
+    while (cursor) |active| : (cursor = active.parent) {
+        if (active.ptr == ptr) return error.ActiveRun;
+        depth += 1;
+        if (depth >= 8) return error.EngineNestingLimit;
+    }
+}
+
+/// A guest-driven run borrows its caller's native stack. Commit the run
+/// before letting the outer evaluator move any of the caller's words.
+/// A null budget is the debugger's single source step, never a VM call.
+pub fn advance(heap: *Heap, ptr: u32, budget: ?u32) anyerror!enum { paused, done, failed } {
+    try checkIdle(heap, ptr);
+    var run = try heap.row(.run, ptr);
+    if (budget) |n| {
+        if (run.err != nil) return .failed;
+        if (run.val != nah and run.way == top and run.meta == top) return .done;
+        if (n == 0) return .paused;
+    }
+
+    const parent = heap.driving;
+    const available = if (parent) |p| p.remaining else std.math.maxInt(u32);
+    const fuel = @min(available, budget orelse available);
+    var slice = Slice{
+        .parent = parent,
+        .ptr = ptr,
+        .run = &run,
+        .remaining = fuel,
+        // A finite debugger step or synchronous JS reentry can already
+        // be over budget. Still allow progress until the owner can GC.
+        .collect_at = if (parent) |p| p.collect_at else @max(heap.gc_budget, heap.allocated +| 1),
+    };
+    const inhibited = heap.inhibit_gc;
+    heap.driving = &slice;
+    heap.inhibit_gc = true;
+    defer {
+        heap.inhibit_gc = inhibited;
+        heap.driving = parent;
+        if (parent) |p| p.remaining -= fuel - slice.remaining;
+    }
+    if (budget == null) {
+        try once(heap, &run);
+        try heap.put(.run, ptr, run);
+        return .paused;
+    }
+    const result = evaluate(heap, &run, 0);
+    try heap.put(.run, ptr, run);
+    if (result) |_| return .done else |err| switch (err) {
+        error.Yielded => return if (run.val != nah and run.way == top and run.meta == top) .done else .paused,
+        error.Interrupted, error.HeapLimit, error.HostException, error.OutOfMemory => return err,
+        else => if (run.err != nil) return .failed else return err,
+    }
+}
+
+/// Shared by the source loop and compiled calls. A VM stop first restores
+/// source frames, so the stop condition must remain true on the next poll.
+pub inline fn shouldYield(step: *Step) !bool {
+    const heap = step.heap;
+    if (heap.service) |service| {
+        try service.check();
+        if (step.allow_bytecode and service.shouldYield()) return true;
+    }
+    if (heap.driving) |slice| {
+        // Reentrant JS calls and LOAD own separate, synchronous runs.
+        if (slice.run != step.run) return false;
+        if (slice.remaining == 0 or heap.please_tidy or heap.allocated >= slice.collect_at) return true;
+        slice.remaining -= 1;
+    }
+    return false;
+}
+
 fn evaluateLoop(heap: *Heap, run: *Run, limit: u32, breakpoint: u32, allow_bytecode: bool) !u32 {
     if (run.err != nil) return error.ErrorAlreadyPresent;
 
@@ -1050,12 +1132,7 @@ fn evaluateLoop(heap: *Heap, run: *Run, limit: u32, breakpoint: u32, allow_bytec
     var i: u32 = 0;
     while (true) {
         if (limit > 0 and i >= limit) break;
-        if (heap.service) |service| {
-            try service.check();
-            // Only unbounded evaluation may yield. Compiled callers have
-            // already published their source frames at this point.
-            if (allow_bytecode and service.shouldYield()) return error.Yielded;
-        }
+        if (try step.shouldYield()) return error.Yielded;
 
         if ((heap.please_tidy and !heap.inhibit_gc) or (limit == 0 and heap.needsCollection())) {
             try step.collect(null);

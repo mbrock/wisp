@@ -64,6 +64,14 @@ pub fn warn(prefix: []const u8, heap: *Heap, word: u32) !void {
 }
 
 pub fn dump(heap: *Heap, out: anytype, x: u32) anyerror!void {
+    return dumpValue(heap, out, x, null);
+}
+
+// A run can close over a binding that points back to the run itself.
+// Track only the active path, so shared siblings still print normally.
+const RunPath = struct { ptr: u32, parent: ?*const RunPath };
+
+fn dumpValue(heap: *Heap, out: anytype, x: u32, runs: ?*const RunPath) anyerror!void {
     switch (Wisp.tagOf(x)) {
         .int => try out.print("{d}", .{@as(u31, @intCast(x))}),
 
@@ -106,7 +114,7 @@ pub fn dump(heap: *Heap, out: anytype, x: u32) anyerror!void {
             const xs = try heap.v32slice(x);
             for (xs, 0..) |y, i| {
                 if (i > 0) try out.print(" ", .{});
-                try dump(heap, out, y);
+                try dumpValue(heap, out, y, runs);
             }
             try out.print(">", .{});
         },
@@ -117,7 +125,7 @@ pub fn dump(heap: *Heap, out: anytype, x: u32) anyerror!void {
 
             loop: while (cur != Wisp.nil) {
                 const cons = try heap.row(.duo, cur);
-                try dump(heap, out, cons.car);
+                try dumpValue(heap, out, cons.car, runs);
                 switch (Wisp.tagOf(cons.cdr)) {
                     .duo => {
                         try out.print(" ", .{});
@@ -126,7 +134,7 @@ pub fn dump(heap: *Heap, out: anytype, x: u32) anyerror!void {
                     else => {
                         if (cons.cdr != Wisp.nil) {
                             try out.print(" . ", .{});
-                            try dump(heap, out, cons.cdr);
+                            try dumpValue(heap, out, cons.cdr, runs);
                         }
                         break :loop;
                     },
@@ -145,7 +153,7 @@ pub fn dump(heap: *Heap, out: anytype, x: u32) anyerror!void {
             try out.print("<%ktx", .{});
             inline for (comptime std.meta.fieldNames(@TypeOf(ktx))) |name| {
                 try out.print(" {s}=", .{name});
-                try dump(heap, out, @field(ktx, name));
+                try dumpValue(heap, out, @field(ktx, name), runs);
             }
             try out.print(">", .{});
         },
@@ -172,11 +180,16 @@ pub fn dump(heap: *Heap, out: anytype, x: u32) anyerror!void {
         },
 
         .run => {
+            var cursor = runs;
+            while (cursor) |entry| : (cursor = entry.parent) {
+                if (entry.ptr == x) return out.print("#<recursive run>", .{});
+            }
+            const path = RunPath{ .ptr = x, .parent = runs };
             const run = try heap.row(.run, x);
             try out.print("<run", .{});
             inline for (comptime std.meta.fieldNames(@TypeOf(run))) |name| {
                 try out.print(" {s}=", .{name});
-                try dump(heap, out, @field(run, name));
+                try dumpValue(heap, out, @field(run, name), &path);
             }
             try out.print(">", .{});
         },

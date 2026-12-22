@@ -77,6 +77,7 @@ pub fn main(init: std.process.Init) anyerror!void {
 
         const result = try heap.load(code);
         const pretty = try Sexp.prettyPrint(&heap, result, 62);
+        defer orb.free(pretty);
         try stdout.print("{s}\n", .{pretty});
         try stdout.flush();
     } else if (std.mem.eql(u8, cmd, "serve")) {

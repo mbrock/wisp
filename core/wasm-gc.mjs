@@ -88,4 +88,21 @@ globalThisImport = () => {
     return evaluate('(read-leaf)');
 };
 assert.equal(evaluate('(+ (read-leaf) (+ (js-global-this) (read-leaf)))'), 94);
+
+// Keep the actor parked on its next receive. A retained singleton DO
+// frame in its loop used to keep an extra reply alive on every turn.
+evaluate("(set-symbol-value! '*deck* (make-deck 256))");
+evaluate("(set-symbol-value! '*actor* (spawn-actor! *deck* 1 (fn (x) (+ 1 x))))");
+evaluate(`(set-symbol-function! 'requests
+    (fn (n) (if (< n 1) 42
+      (do (assert (eq? (+ n 1) (ask! *actor* n))) (requests (- n 1))))))`);
+function afterRequests(n) {
+    assert.equal(evaluate(`(let ((client (spawn! *deck* (fn () (requests ${n})))))
+        (assert (eq? :blocked (pump! *deck* 0 50000)))
+        (engine-value client))`), 42);
+    api.wisp_heap_tidy(heap);
+    return api.wisp_heap_bytesize(heap);
+}
+const parked = afterRequests(8);
+assert.equal(afterRequests(256), parked);
 api.wisp_heap_deinit(heap);

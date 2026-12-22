@@ -1,8 +1,50 @@
 const std = @import("std");
 const Host = @import("host.zig");
+const Tape = @import("tape.zig");
 const Tidy = @import("tidy.zig");
 const W = @import("wisp.zig");
 const t = std.testing;
+
+// DEFUN prints to stdout, which belongs to Zig's test protocol.
+const engine_setup = "(set-symbol-function! 'print (fn (x &optional stream) x))\n";
+
+test "host: Lisp engines and scheduling with a deterministic clock" {
+    var h = try W.Heap.fromEmbeddedCore(t.allocator, t.io);
+    defer h.deinit();
+    try t.expectEqual(42, try h.load(engine_setup ++ @embedFile("lisp/engine-test.wisp")));
+}
+
+test "host: one tape forks a sliced loop and a suspended recovery decision" {
+    var h = try W.Heap.fromEmbeddedCore(t.allocator, t.io);
+    defer h.deinit();
+    _ = try h.load(engine_setup ++ @embedFile("lisp/recovery.wisp"));
+    _ = try h.load(
+        \\(defun climb (n) (if (< n 1000) (climb (+ n 1)) n))
+        \\(defvar *cpu* (make-engine (fn () (climb 0))))
+        \\(gc)
+        \\(assert (eq? :paused (advance! *cpu* 512)))
+        \\(assert (< 1 (function-call-count #'climb)))
+    );
+    const bytes = try t.allocator.alloc(u8, Tape.byteSize(&h));
+    defer t.allocator.free(bytes);
+    _ = try Tape.writeToMemory(&h, bytes);
+    for ([_][]const u8{
+        "(assert (eq? 42 (decide! :use-receipt)))",
+        "(assert (eq? :stopped (decide! :stop)))",
+    }) |decision| {
+        var clone = try Tape.loadFromMemory(t.allocator, t.io, bytes);
+        defer clone.deinit();
+        _ = try clone.load(decision);
+        try t.expectEqual(1000, try clone.load(
+            \\(defun finish (job) (when (eq? :paused (advance! job 512)) (finish job)))
+            \\(finish *cpu*)
+            \\(assert (not (current-question *panel*)))
+            \\(assert (eq? (function-call-count #'reconcile) 1))
+            \\(assert (eq? (function-call-count #'climb) 1001))
+            \\(engine-value *cpu*)
+        ));
+    }
+}
 
 fn start(slot: usize, path: []const u8) Host.Event {
     return .{ .admit = .{ .slot = slot, .request = .{ .path = path, .deadline = 100 } } };
@@ -177,12 +219,16 @@ test "host: a yielded turn retains its deadline and can be cancelled before slot
     try host.init(t.allocator, t.io, 6, &.{},
         \\(defun spin () (spin))
         \\(defroute ("GET" "spin") (try (spin) (catch (e k) (set-response-body! "caught"))))
+        \\(defroute ("GET" "nested") (advance! (make-engine #'spin) 1000000) (set-response-body! "escaped"))
         \\(defroute ("GET" "ok") (set-response-body! "ok"))
     );
     defer host.heap.deinit();
     host.service.queued.store(1, .monotonic);
-    const first = (try host.turn(a, 0, start(0, "/spin"))).wait;
+    const first = (try host.turn(a, 0, start(0, "/nested"))).wait;
     try t.expect(first.op == .yield);
+    try t.expect(host.heap.driving == null and !host.heap.inhibit_gc);
+    try Tidy.gc(&host.heap, &.{});
+    try t.expectEqualStrings("ok", (try host.turn(a, 0, start(1, "/ok"))).reply.body);
     try t.expect((try host.turn(a, 1, finish(first.ticket, .disconnect))) == .drop);
     const second = (try host.turn(a, 2, start(0, "/spin"))).wait;
     try t.expect((try host.turn(a, 3, finish(first.ticket, .ready))) == .drop);

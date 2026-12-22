@@ -44,8 +44,8 @@ Wisp has:
   - interactive restartable conditions in the style of Common
     Lisp;
 
-  - first-class stepwise execution for custom debuggers,
-    schedulers, etc;
+  - first-class stepwise execution and [[file:ENGINES.md][resumable engines]], with
+    a Lisp scheduler, serial actors and behavioral rules;
 
   - sandboxed execution with fine-grained capabilities via
     WebAssembly;
@@ -79,6 +79,20 @@ For the default build and tests, run from the repository root:
 make
 make test
 #+END_SRC
+
+* Engines and decisions
+
+An engine can pause in the middle of computation or wait for an answer.
+Both states live in the heap. Try [[file:core/lisp/recovery.wisp][the recovery example]] from the
+repository root after building. An automatic rule proposes retrying a
+write, a second rule vetoes it, and the program waits for your decision:
+
+#+BEGIN_SRC sh
+core/zig-out/bin/wisp run core/lisp/recovery.wisp
+#+END_SRC
+
+See [[file:ENGINES.md][Engines and decisions]] for how to answer, schedule several engines,
+or save a suspended decision and explore both outcomes.
 
 * Segmented continuations
 

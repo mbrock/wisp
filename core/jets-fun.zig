@@ -371,9 +371,7 @@ pub fn RUN(step: *Step, exp: u32) anyerror!void {
 }
 
 pub fn @"STEP!"(step: *Step, runptr: u32) anyerror!void {
-    var run = try step.heap.row(.run, runptr);
-    try Step.once(step.heap, &run);
-    try step.heap.put(.run, runptr, run);
+    _ = try Step.advance(step.heap, runptr, null);
     step.give(.val, nil);
 }
 
@@ -1016,4 +1014,15 @@ pub fn @"READ-FROM-STRING-STREAM!"(step: *Step, stream: u32) anyerror!void {
     } else {
         step.give(.val, nil);
     }
+}
+
+pub fn @"ADVANCE-RUN!"(step: *Step, ptr: u32, budget: u32) anyerror!void {
+    if (tagOf(budget) != .int or budget >= 1 << 30) return error.InvalidBudget;
+    const state = try Step.advance(step.heap, ptr, budget);
+    const name: []const u8 = switch (state) {
+        .paused => "PAUSED",
+        .done => "DONE",
+        .failed => "FAILED",
+    };
+    step.give(.val, try step.heap.intern(name, step.heap.keywordPackage));
 }

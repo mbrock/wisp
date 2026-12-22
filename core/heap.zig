@@ -351,6 +351,8 @@ pub const Heap = struct {
     roots: std.ArrayList(*u32) = .empty,
     // Borrowed from the service owner. Null for ordinary CLI heaps.
     service: ?*Service = null,
+    // A Lisp driver borrows the heap only until the next collection point.
+    driving: ?*Step.Slice = null,
     // Host storage only. Never a tape field or a source of GC roots.
     code: if (compiled) ?*Bytecode.Cache else void = if (compiled) null else {},
 
@@ -524,6 +526,9 @@ pub const Heap = struct {
 
     pub fn cookBase(heap: *Heap) !void {
         _ = try heap.load(@embedFile("./lisp/base.wisp"));
+        _ = try heap.load(@embedFile("./lisp/engine.wisp"));
+        _ = try heap.load(@embedFile("./lisp/deck.wisp"));
+        _ = try heap.load(@embedFile("./lisp/game.wisp"));
     }
 
     pub fn cookRepl(heap: *Heap) !void {
