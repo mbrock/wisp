@@ -858,6 +858,7 @@ pub fn DEBUGGER(step: *Step) anyerror!void {
 }
 
 pub fn @"STRING-LENGTH"(step: *Step, v08: u32) anyerror!void {
+    if (tagOf(v08) != .v08) return step.failTypeMismatch(v08, step.heap.kwd.STRING);
     step.give(.val, try step.heap.get(.v08, .len, v08));
 }
 
@@ -875,26 +876,37 @@ pub fn @"STRING-EQUAL?"(step: *Step, s1: u32, s2: u32) anyerror!void {
 }
 
 pub fn @"STRING-APPEND"(step: *Step, rest: []u32) anyerror!void {
-    var result: std.ArrayList(u8) = .empty;
-    defer result.deinit(step.heap.orb);
-
+    var len: usize = 0;
+    for (rest) |x| {
+        if (tagOf(x) != .v08) return step.failTypeMismatch(x, step.heap.kwd.STRING);
+        len += try step.heap.get(.v08, .len, x);
+        if (len > std.math.maxInt(i31)) return step.fail(&.{step.heap.kwd.@"FIXNUM-OVERFLOW"});
+    }
+    const result = try step.heap.allocv08(len);
+    var offset: usize = 0;
     for (rest) |x| {
         const piece = try step.heap.v08slice(x);
-        try result.appendSlice(step.heap.orb, piece);
+        @memcpy(result.bytes[offset..][0..piece.len], piece);
+        offset += piece.len;
     }
-
-    step.give(.val, try step.heap.newv08(result.items));
+    step.give(.val, result.ptr);
 }
 
 pub fn @"STRING-SEARCH"(
     step: *Step,
     strptr: u32,
     subptr: u32,
+    rest: []u32,
 ) anyerror!void {
+    if (rest.len > 1) return step.fail(&.{ step.heap.kwd.@"PROGRAM-ERROR", step.heap.kwd.@"INVALID-ARGUMENT-COUNT" });
+    if (tagOf(strptr) != .v08) return step.failTypeMismatch(strptr, step.heap.kwd.STRING);
+    if (tagOf(subptr) != .v08) return step.failTypeMismatch(subptr, step.heap.kwd.STRING);
+    const start = if (rest.len == 0) 0 else try wordint(rest[0]);
     const str = try step.heap.v08slice(strptr);
     const sub = try step.heap.v08slice(subptr);
+    if (start < 0 or start > str.len) return step.fail(&.{ step.heap.kwd.@"BOUNDS-ERROR", strptr, rest[0] });
 
-    if (std.mem.indexOf(u8, str, sub)) |i| {
+    if (std.mem.findPos(u8, str, @intCast(start), sub)) |i| {
         step.give(.val, intword(@intCast(i)));
     } else {
         step.give(.val, nil);
@@ -907,6 +919,7 @@ pub fn @"STRING-SLICE"(
     iw: u32,
     jw: u32,
 ) anyerror!void {
+    if (tagOf(strptr) != .v08) return step.failTypeMismatch(strptr, step.heap.kwd.STRING);
     const len = try step.heap.get(.v08, .len, strptr);
     const i = try wordint(iw);
     const j = try wordint(jw);
@@ -922,11 +935,10 @@ pub fn @"STRING-SLICE"(
     }
 
     // Growing the byte pool invalidates slices borrowed from it.
-    try step.heap.v08.ensureUnusedCapacity(step.heap.orb, @intCast(j - i));
+    const result = try step.heap.allocv08(@intCast(j - i));
     const str = try step.heap.v08slice(strptr);
-    step.give(.val, try step.heap.newv08(
-        str[@intCast(i)..@intCast(j)],
-    ));
+    @memcpy(result.bytes, str[@intCast(i)..@intCast(j)]);
+    step.give(.val, result.ptr);
 }
 
 pub fn @"STRING-TO-UPPERCASE"(

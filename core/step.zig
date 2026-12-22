@@ -2227,6 +2227,22 @@ test "STRING-SEARCH" {
     ,
         \\(string-search "FOOBAR!" "BAR")
     );
+    try expectEval("(3 nil 5 bounds-error)",
+        \\(list (string-search "ab:ab" "ab" 1) (string-search "ab:ab" "ab" 5)
+        \\      (string-search "ab:ab" "" 5)
+        \\      (try (string-search "ab" "b" (- 0 1)) (catch (e k) (vector-get (vector-get e 2) 0))))
+    );
+}
+
+test "string utilities preserve empty fields, byte offsets and multiple-byte delimiters" {
+    try expectEval(
+        \\(("" "café" "" "") ("first" "next" "") "a::b" "" "ab" "xyxyxyxyxy" "abc" empty-separator)
+    ,
+        \\(list (split-string "::café::::" "::") (split-string "" "/" '("next" "first"))
+        \\      (join-strings "::" '("a" "b")) (join-strings "," nil)
+        \\      (join-strings "" '("a" "b")) (string-repeat "xy" 5) (string-pad-left "abc" 2 "0")
+        \\      (try (split-string "abc" "") (catch (e k) (head e))))
+    );
 }
 
 test "STRING-SLICE" {

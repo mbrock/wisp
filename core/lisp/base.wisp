@@ -580,31 +580,40 @@
 
 
 
-(defun split-string (string separator &optional acc)
-  (let ((idx (string-search string separator)))
+(defun %split-string (string separator width start acc)
+  (let ((idx (string-search string separator start)))
     (if idx
-        (split-string
-         (string-slice string
-                        (+ idx (string-length separator))
-                        (string-length string))
-         separator
-         (cons (string-slice string 0 idx) acc))
-        (reverse (cons string acc)))))
+        (%split-string string separator width (+ idx width)
+                       (cons (string-slice string start idx) acc))
+        (reverse (cons (if (eq? start 0) string
+                           (string-slice string start (string-length string)))
+                       acc)))))
+
+(defun split-string (string separator &optional acc)
+  (let ((width (string-length separator)))
+    (if (eq? width 0) (error 'empty-separator)
+        (%split-string string separator width 0 acc))))
+
+(defun %interleave-separator (separator strings)
+  (if (nil? (tail strings)) strings
+      (cons (head strings)
+            (cons separator (%interleave-separator separator (tail strings))))))
 
 (defun join-strings (separator strings)
   (cond ((nil? strings) "")
         ((nil? (tail strings)) (head strings))
-        (t (string-append (head strings)
-                          separator
-                          (join-strings separator (tail strings))))))
+        (t (apply #'string-append
+                  (if (string-equal? separator "") strings
+                      (%interleave-separator separator strings))))))
 
 (defun string-nth (s i)
   (string-slice s i (+ i 1)))
 
 (defun string-repeat (c n)
-  (if (eq? n 0) ""
-    (string-append c
-                   (string-repeat c (- n 1)))))
+  (cond ((< n 1) "")
+        ((eq? n 1) c)
+        (t (let ((half (string-repeat c (/ n 2))))
+             (string-append half half (if (eq? (mod n 2) 0) "" c))))))
 
 (defun string-pad-left (s n x)
   (string-append (string-repeat x (- n (string-length s))) s))

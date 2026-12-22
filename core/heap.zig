@@ -669,13 +669,21 @@ pub const Heap = struct {
     }
 
     pub fn newv08(heap: *Heap, dat: []const u8) !u32 {
-        Profile.recordV08Bytes(dat.len);
-        try heap.v08.appendSlice(heap.orb, dat);
-        heap.allocated += dat.len;
-        return heap.new(.v08, .{
-            .idx = @intCast(heap.v08.items.len - dat.len),
-            .len = @intCast(dat.len),
+        const result = try heap.allocv08(dat.len);
+        @memcpy(result.bytes, dat);
+        return result.ptr;
+    }
+
+    pub fn allocv08(heap: *Heap, len: usize) !struct { ptr: u32, bytes: []u8 } {
+        Profile.recordV08Bytes(len);
+        const idx = heap.v08.items.len;
+        const bytes = try heap.v08.addManyAsSlice(heap.orb, len);
+        heap.allocated += len;
+        const ptr = try heap.new(.v08, .{
+            .idx = @intCast(idx),
+            .len = @intCast(len),
         });
+        return .{ .ptr = ptr, .bytes = bytes };
     }
 
     pub fn emptyv32(heap: *Heap) !u32 {

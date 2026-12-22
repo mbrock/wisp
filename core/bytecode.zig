@@ -39,6 +39,9 @@ const Op = enum {
     typeof,
     symbol,
     string_eq,
+    string_length,
+    string_search,
+    string_slice,
     closure,
     invoke,
     prompt,
@@ -185,6 +188,8 @@ fn jet(comptime name: []const u8) u32 {
 
 fn primitive(fun: u32, n: u8) ?Op {
     if (fun == jet("LIST")) return .list;
+    if (fun == jet("STRING-SEARCH") and (n == 2 or n == 3)) return .string_search;
+    if (fun == jet("STRING-SLICE") and n == 3) return .string_slice;
     if (fun == jet("CALL") and n != 0) return .invoke;
     if (fun == jet("CALL-WITH-PROMPT") and n == 3) return .prompt;
     if (fun == jet("SEND-WITH-DEFAULT!") and n == 3) return .send;
@@ -194,6 +199,7 @@ fn primitive(fun: u32, n: u8) ?Op {
             jet("TAIL") => .tail,
             jet("TYPE-OF") => .typeof,
             jet("SYMBOL?") => .symbol,
+            jet("STRING-LENGTH") => .string_length,
             else => null,
         },
         2 => switch (fun) {
@@ -375,7 +381,7 @@ const Compiler = struct {
                     // Scalar jets can read locals in place. Calls and LIST
                     // need a contiguous argument window instead.
                     const scalar = switch (op) {
-                        .head, .tail, .typeof, .symbol, .add, .sub, .lt, .eq, .cons, .string_eq => true,
+                        .head, .tail, .typeof, .symbol, .add, .sub, .lt, .eq, .cons, .string_eq, .string_length => true,
                         else => false,
                     };
                     var call = Inst{ .op = op, .dst = dst, .a = free, .b = n, .imm = target orelse 0 };
@@ -849,15 +855,31 @@ pub fn enter(cache: *Cache, step: *Step, fun: u32, args: []const u32) !?Result {
             },
             .jump => pc = inst.imm,
             .eq => regs[inst.dst] = if (regs[a] == regs[inst.b]) W.t else nil,
-            .typeof, .symbol, .string_eq => {
-                // These pure jets only write the result register. A type
-                // error belongs to the source continuation, like overflow.
+            .typeof, .symbol, .string_eq, .string_length, .string_search, .string_slice => {
+                // Guard before allocating. Type and bounds errors belong
+                // to the pending source call, just like overflow.
                 switch (inst.op) {
                     .typeof => try Jets.Funs.@"TYPE-OF"(step, regs[a]),
                     .symbol => try Jets.Funs.@"SYMBOL?"(step, regs[a]),
                     .string_eq => {
                         if (tag(regs[a]) != .v08 or tag(regs[inst.b]) != .v08) break;
                         try Jets.Funs.@"STRING-EQUAL?"(step, regs[a], regs[inst.b]);
+                    },
+                    .string_length => {
+                        if (tag(regs[a]) != .v08) break;
+                        try Jets.Funs.@"STRING-LENGTH"(step, regs[a]);
+                    },
+                    .string_search => {
+                        const operands = regs[a..][0..inst.b];
+                        if (tag(operands[0]) != .v08 or tag(operands[1]) != .v08) break;
+                        if (operands.len == 3 and operands[2] > try h.get(.v08, .len, operands[0])) break;
+                        try Jets.Funs.@"STRING-SEARCH"(step, operands[0], operands[1], operands[2..]);
+                    },
+                    .string_slice => {
+                        const start = regs[a + 1];
+                        const end = regs[a + 2];
+                        if (tag(regs[a]) != .v08 or start > end or end > try h.get(.v08, .len, regs[a])) break;
+                        try Jets.Funs.@"STRING-SLICE"(step, regs[a], start, end);
                     },
                     else => unreachable,
                 }
@@ -999,7 +1021,7 @@ pub fn enter(cache: *Cache, step: *Step, fun: u32, args: []const u32) !?Result {
             // value, so the jet builds its usual condition without replay.
             run.exp = W.nah;
             const last = switch (inst.op) {
-                .invoke, .prompt, .send => inst.a + inst.b - 1,
+                .invoke, .prompt, .send, .string_search, .string_slice => inst.a + inst.b - 1,
                 else => inst.b,
             };
             run.val = words[base + last];
