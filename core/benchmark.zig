@@ -59,6 +59,23 @@ const cases = [_]Case{
         ,
     },
     .{
+        .name = "let-closure",
+        .entry = "%BENCH-LET-CLOSURE",
+        .arguments = "",
+        .input = "map-four-offsets",
+        .default_iterations = 5_000,
+        .setup =
+        \\(defun %offset-reader (start)
+        \\  (let ((offset (+ start 10))) (fn (x) (+ offset x))))
+        \\(defun %read-offsets (start)
+        \\  (map (%offset-reader start) '(0 3 7 12)))
+        \\(defun %bench-let-closure (count)
+        \\  (if (eq? count 1) (%read-offsets count)
+        \\      (do (%read-offsets count) (%bench-let-closure (- count 1)))))
+        ,
+        .check = .{ .dump = "(11 14 18 23)" },
+    },
+    .{
         .name = "call-1",
         .entry = "%BENCH-CALL-1",
         .arguments = "",

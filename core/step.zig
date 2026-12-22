@@ -1616,10 +1616,72 @@ test "bytecode aborts to the nearest prompt without publishing discarded segment
     // Count allocations without subtracting garbage from setup.
     heap.inhibit_gc = true;
     const before = heap.tab(.ktx).list.len;
+    const functions = heap.tab(.fun).list.len;
     const result = (try Bytecode.enter(&cache, &step, worker, &.{7})).?;
     try std.testing.expect(!result.exited);
     try expectEqual(@as(u32, 17), run.val);
     try expectEqual(before, heap.tab(.ktx).list.len);
+    try expectEqual(functions, heap.tab(.fun).list.len);
+}
+
+test "bytecode closures share nested LET stores across GC and later code edits" {
+    var heap = try newTestHeap();
+    defer heap.deinit();
+    const worker = try evalString(&heap,
+        \\(do (defvar *readers* nil)
+        \\    (fn (x f)
+        \\      (let ((y 2) (hidden 41))
+        \\        (set! y (+ y x))
+        \\        (let ((z 7) (y (+ y 1)))
+        \\          (set! f (if (< x 0) (fn () 0) (fn () (list x y z))))
+        \\          (set! x 11)
+        \\          (set! y 13)
+        \\          (call f))
+        \\        (list f (fn () (list x y)) (fn (v) (set! x v))))))
+    );
+    var run = initRun(nil);
+    var step = Step{ .heap = &heap, .run = &run, .tmp = heap.orb };
+    heap.gc_budget = heap.allocated + 1;
+    {
+        var cache = Bytecode.Cache{ .arena = std.heap.ArenaAllocator.init(heap.orb) };
+        defer cache.arena.deinit();
+        const result = (try Bytecode.enter(&cache, &step, worker, &.{ 3, nil })).?;
+        try std.testing.expect(!result.exited);
+    }
+    try heap.set(.sym, .val, try Sexp.read(&heap, "*readers*"), run.val);
+    try Tidy.gc(&heap, &.{});
+    try expectEvalHeap(&heap, "((11 13 7) (11 5) 17 (17 13 7) (17 5) 41)",
+        \\(let ((inner (head *readers*)) (outer (second *readers*)))
+        \\  (list (call inner) (call outer) (call (third *readers*) 17)
+        \\        (call inner) (call outer)
+        \\        (do (set-code! inner 'hidden) (call inner))))
+    );
+}
+
+test "bytecode publishes a direct prompt and the right LET scope on a source exit" {
+    var heap = try newTestHeap();
+    defer heap.deinit();
+    const worker = try evalString(&heap,
+        \\(fn (x)
+        \\  (list (let ((x 8))
+        \\          (call-with-prompt (do (set! x (+ x 1)) 'stop)
+        \\            (fn () (do (env) (set! x (+ x 2)) (send! 'stop x)))
+        \\            (fn (v k) (list x v))))
+        \\        x))
+    );
+    var run = initRun(nil);
+    var step = Step{ .heap = &heap, .run = &run, .tmp = heap.orb };
+    {
+        var cache = Bytecode.Cache{ .arena = std.heap.ArenaAllocator.init(heap.orb) };
+        defer cache.arena.deinit();
+        const result = (try Bytecode.enter(&cache, &step, worker, &.{3})).?;
+        try std.testing.expect(result.exited);
+    }
+    try step.collect(null);
+    const value = try evaluate(&heap, &run, 1000);
+    const text = try Sexp.printAlloc(heap.orb, &heap, value);
+    defer heap.orb.free(text);
+    try expectEqualStrings("((11 11) 3)", text);
 }
 
 test "bytecode shares code across indirect calls but not bindings or call counts" {
@@ -2185,6 +2247,9 @@ test "preexpansion budget unwinds on nonlocal exit" {
 test "effect sentinels do not intern symbols and preserve fallback values" {
     var heap = try newTestHeap();
     defer heap.deinit();
+    try expectEvalHeap(&heap, "(prompt-tag-missing absent)",
+        \\(handle (send! 'absent) (error (problem k) problem))
+    );
     _ = try evalString(&heap,
         \\(defun %test-sentinels (n)
         \\  (if (eq? n 0) nil

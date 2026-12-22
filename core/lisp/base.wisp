@@ -527,10 +527,14 @@
 (defun call-with-effect-handler (tag thunk handler)
   (call-with-prompt tag thunk (%effect-handler tag handler)))
 
+;; Keep the missing-tag branch here. Passing a fallback closure to
+;; SEND-OR-INVOKE would capture this scope on every successful send.
 (defun send! (tag &optional value)
-  (send-or-invoke tag value
-                  (fn (x)
-                    (error 'prompt-tag-missing tag))))
+  (let* ((default (cons nil nil))
+         (result (send-with-default! tag value default)))
+    (if (eq? result default)
+        (error 'prompt-tag-missing tag)
+        result)))
 
 (defmacro handle (body clause)
   (let ((tag-name (head clause))

@@ -23,6 +23,8 @@ const Op = enum {
     literal,
     move,
     assign,
+    bind,
+    unbind,
     lookup,
     branch,
     jump,
@@ -40,6 +42,7 @@ const Op = enum {
     closure,
     invoke,
     prompt,
+    direct_prompt,
     send,
     call,
     recur,
@@ -54,7 +57,7 @@ const Inst = struct {
     imm: u32 = 0,
 };
 
-const Scope = struct { names: []u32, base: u8 };
+const Scope = struct { names: []u32, base: u8, boxed: bool = false };
 const Pending = struct { fun: u32, base: u8, done: u8, arity: u8, rest: u32 };
 const Init = struct { scope: Scope, index: u8, rest: u32, body: u32 };
 
@@ -65,7 +68,6 @@ const Recipe = struct {
     parent: Path,
     item: union(enum) {
         scope: Scope,
-        captured,
         argument: Pending,
         conditional: struct { yes: u32, no: u32 },
         sequence: u32,
@@ -108,17 +110,20 @@ const Program = struct {
         // The index is a hint only, including after a moving collection.
         const cached = &p.plans[site.imm];
         if (cached.exp == f.exp and cached.par == f.par and cached.params.len == arity) return cached;
-        for (p.plans[0..p.count], 0..) |*plan, i| {
-            if (plan.exp == f.exp and plan.par == f.par) {
-                if (plan.params.len != arity) return null;
-                site.imm = @intCast(i);
-                return plan;
-            }
-        }
-        const id = try p.add(nil, f, arity) orelse return null;
-        try compile(p, id);
+        const first = p.count;
+        const id = try p.template(f, arity) orelse return null;
+        if (first != p.count) try compile(p, first);
         site.imm = id;
         return &p.plans[id];
+    }
+
+    fn template(p: *Program, f: W.Row(.fun), arity: usize) !?u8 {
+        for (p.plans[0..p.count], 0..) |*plan, i| {
+            if (plan.exp == f.exp and plan.par == f.par) {
+                return if (plan.params.len == arity) @intCast(i) else null;
+            }
+        }
+        return p.add(nil, f, arity);
     }
 
     fn add(p: *Program, fun: u32, f: W.Row(.fun), arity: usize) !?u8 {
@@ -226,6 +231,33 @@ fn local(path: Path, name: u32) ?u8 {
     return null;
 }
 
+// ENV and edits to live code can reveal even bindings the body never
+// mentions. Share the whole chain of scopes that enclose a closure.
+fn capture(path: Path) void {
+    var cur = path;
+    while (cur) |r| : (cur = r.parent) {
+        if (r.item == .scope) r.item.scope.boxed = true;
+    }
+}
+
+// A later closure can capture a binding assigned earlier. Resolve stores
+// once the whole function is known, leaving other writes as plain moves.
+fn resolveStore(inst: *Inst, path: Path) void {
+    var cur = path;
+    while (cur) |r| : (cur = r.parent) {
+        if (r.item != .scope) continue;
+        const s = r.item.scope;
+        if (inst.dst >= s.base) {
+            if (s.boxed) {
+                inst.imm = 2 * (inst.dst - s.base) + 1;
+            } else inst.op = .move;
+            return;
+        }
+        if (s.boxed) inst.b += 1;
+    }
+    unreachable;
+}
+
 const Compiler = struct {
     p: *Program,
     plan: *Plan,
@@ -250,6 +282,28 @@ const Compiler = struct {
 
     fn escape(c: *Compiler, form: u32, path: Path) !void {
         try c.emit(.{ .op = .exit, .imm = form }, path);
+    }
+
+    fn anonymous(c: *Compiler, form: u32) !?W.Row(.fun) {
+        const h = c.p.heap;
+        var xs: [4]u32 = undefined;
+        if ((try unpack(h, form, &xs) orelse 0) != 4 or tag(xs[0]) != .sym or
+            try h.get(.sym, .fun, xs[0]) != jet("%FN") or xs[1] != nil) return null;
+        return .{ .sym = nil, .par = xs[2], .exp = xs[3], .env = nil, .cnt = 0 };
+    }
+
+    // The thunk has no observer after entry. The handler can escape only
+    // through a published prompt, where restore builds its function object.
+    fn directPrompt(c: *Compiler, args: []const u32, rest: u32, dst: u8, free: u8, path: Path) !bool {
+        const thunk = try c.anonymous(args[1]) orelse return false;
+        const handler = try c.anonymous(args[2]) orelse return false;
+        const body = try c.p.template(thunk, 0) orelse return false;
+        const catch_id = try c.p.template(handler, 2) orelse return false;
+        capture(path);
+        const pending = try c.argument(path, jet("CALL-WITH-PROMPT"), free, 0, 3, rest);
+        try c.expression(args[0], free, free + 1, pending, false);
+        try c.emit(.{ .op = .direct_prompt, .dst = dst, .a = free, .b = catch_id, .imm = body }, path);
+        return true;
     }
 
     // dst is reserved below free. Argument slots already filled by an
@@ -297,13 +351,7 @@ const Compiler = struct {
                 } else if (fun == jet("FUNCTION") and n == 1 and tag(args[0]) == .sym) {
                     try c.emit(.{ .op = .literal, .dst = dst, .imm = try h.get(.sym, .fun, args[0]) }, null);
                 } else if (fun == jet("%FN") and n == 3) {
-                    // LET stores are still virtual. Let source publish and
-                    // share them if a closure captures one.
-                    var cur = path;
-                    while (cur) |r| : (cur = r.parent) {
-                        if (r.item == .scope and r.parent != null) return c.escape(x, path);
-                    }
-                    c.plan.boxed = true;
+                    capture(path);
                     for (args[0..3], 0..) |v, i| try c.emit(.{ .op = .literal, .dst = free + @as(u8, @intCast(i)), .imm = v }, null);
                     try c.emit(.{ .op = .closure, .dst = dst, .a = free }, null);
                 } else if (fun == jet("%SET!") and n == 2 and tag(args[0]) == .duo) {
@@ -315,13 +363,17 @@ const Compiler = struct {
                     try c.emit(.{ .op = .literal, .dst = free, .imm = name[0] }, null);
                     const value_path = try c.argument(path, fun, free, 1, 2, nil);
                     try c.expression(args[1], dst, free + 1, value_path, false);
-                    try c.emit(.{ .op = .assign, .dst = slot, .a = dst }, null);
+                    try c.emit(.{ .op = .assign, .dst = slot, .a = dst }, path);
                 } else {
                     const target = if (tag(fun) == .fun) try c.p.target(fun, n) else null;
                     const op: Op = if (target != null)
                         (if (tail and tailPosition(path)) .recur else .call)
                     else
                         primitive(fun, n) orelse return c.escape(x, path);
+                    if (op == .prompt and try c.directPrompt(args[0..3], try h.get(.duo, .cdr, pair.cdr), dst, free, path)) {
+                        if (tail) try c.emit(.{ .op = .ret, .a = dst }, path);
+                        return;
+                    }
                     // Scalar jets can read locals in place. Calls and LIST
                     // need a contiguous argument window instead.
                     const scalar = switch (op) {
@@ -388,7 +440,19 @@ const Compiler = struct {
             try c.expression(arg, free + index, free + n, before, false);
         }
         const inside = if (n == 0) path else try c.extend(.{ .parent = path, .item = .{ .scope = scope } });
+        const start = c.plan.code.items.len;
         try c.sequence(body, args[1..], dst, free + n, inside, tail);
+        if (n == 0 or !inside.?.item.scope.boxed) return;
+
+        // Only the body can capture this LET. Insert its binding after
+        // the parallel initializers, leaving register-only LETs untouched.
+        if (c.plan.code.items.len == max_code) return error.TooLarge;
+        try c.plan.code.insert(c.p.arena, start, .{ .op = .bind });
+        try c.plan.paths.insert(c.p.arena, start, inside);
+        for (c.plan.code.items[start + 1 ..]) |*inst| {
+            if (inst.op == .branch or inst.op == .jump) inst.imm += 1;
+        }
+        if (!tail) try c.emit(.{ .op = .unbind }, null);
     }
 };
 
@@ -411,10 +475,18 @@ fn bindScope(h: *Heap, parent: u32, names: []const u32, values: []const u32) !u3
 
 fn publish(h: *Heap, run: *W.Row(.run), path: Path, regs: []const u32) !void {
     const r = path orelse return;
+    if (r.item == .scope and r.item.scope.boxed) {
+        // Frames outside the scope need its parent. Frames inside it and
+        // all sibling closures must retain the very same mutable vector.
+        const env = run.env;
+        run.env = try h.get(.duo, .cdr, env);
+        try publish(h, run, r.parent, regs);
+        run.env = env;
+        return;
+    }
     try publish(h, run, r.parent, regs);
     var frame = W.Row(.ktx){ .env = run.env, .hop = run.way, .fun = undefined, .acc = nil, .arg = nil };
     switch (r.item) {
-        .captured => return,
         .scope => |s| {
             run.env = try bindScope(h, run.env, s.names, regs[s.base..]);
             return;
@@ -472,12 +544,18 @@ const Frame = struct {
         };
     }
 
-    fn restore(f: Frame, h: *Heap, run: *W.Row(.run), words: []const u32) !void {
+    fn restore(f: Frame, p: *Program, run: *W.Row(.run)) !void {
+        const h = p.heap;
         run.env = f.env;
-        try publish(h, run, f.callerPath(), words[f.base..]);
+        try publish(h, run, f.callerPath(), p.words[f.base..]);
         if (f.outer != null) {
-            const args = words[f.base + f.plan.code.items[f.pc].a ..];
-            run.meta = try Continuation.boundary(h, run.*, h.kwd.PROMPT, args[0], args[2]);
+            const site = f.plan.code.items[f.pc];
+            const args = p.words[f.base + site.a ..];
+            const handler = if (site.op == .direct_prompt) blk: {
+                const plan = &p.plans[site.b];
+                break :blk try h.new(.fun, .{ .sym = nil, .par = plan.par, .exp = plan.exp, .env = f.env, .cnt = 0 });
+            } else args[2];
+            run.meta = try Continuation.boundary(h, run.*, h.kwd.PROMPT, args[0], handler);
             run.way = W.top;
         }
     }
@@ -501,25 +579,31 @@ fn send(p: *Program, sender: Frame, depth: usize, prompt_depth: u16) !?Transfer 
     while (cursor != 0) : (cursor = p.stack[cursor - 1].outer.?) {
         const frame = p.stack[cursor - 1];
         boundaries += 1;
-        const pos = frame.base + frame.plan.code.items[frame.pc].a;
+        const prompt = frame.plan.code.items[frame.pc];
+        const pos = frame.base + prompt.a;
         if (p.words[pos] != args[0]) continue;
-        const fun = p.words[pos + 2];
-        if (tag(fun) != .fun) return null;
-        const handler = try p.heap.row(.fun, fun);
-        const next = try p.dynamic(site, handler, 2) orelse return null;
+        var fun = nil;
+        var parent = frame.env;
+        const next = if (prompt.op == .direct_prompt) &p.plans[prompt.b] else blk: {
+            fun = p.words[pos + 2];
+            if (tag(fun) != .fun) return null;
+            const handler = try p.heap.row(.fun, fun);
+            parent = handler.env;
+            break :blk try p.dynamic(site, handler, 2) orelse return null;
+        };
         Profile.recordContinuationSearch(boundaries, true);
         var k = nil;
         if (!discardsContinuation(next)) {
             var inside = Step.initRun(nil);
-            for (p.stack[cursor..depth]) |f| try f.restore(p.heap, &inside, p.words);
-            try sender.restore(p.heap, &inside, p.words);
+            for (p.stack[cursor..depth]) |f| try f.restore(p, &inside);
+            try sender.restore(p, &inside);
             k = try Continuation.snapshot(p.heap, Continuation.Context.fromRun(inside));
         }
         // The handler returns outside the delimiter. Reuse the prompt's
         // dead operand slots for the request and continuation.
         p.words[pos] = args[1];
         p.words[pos + 1] = k;
-        return .{ .depth = cursor, .base = pos, .fun = fun, .env = handler.env, .plan = next };
+        return .{ .depth = cursor, .base = pos, .fun = fun, .env = parent, .plan = next };
     }
     return null;
 }
@@ -545,13 +629,12 @@ pub const Roots = struct {
             try gc.move(&frame.env);
             const regs = p.words[frame.base..];
             if (frame.outer != null) {
-                const a = frame.plan.code.items[frame.pc].a;
-                try gc.move(&regs[a]);
-                try gc.move(&regs[a + 2]);
+                const site = frame.plan.code.items[frame.pc];
+                try gc.move(&regs[site.a]);
+                if (site.op == .prompt) try gc.move(&regs[site.a + 2]);
             }
             var path = frame.callerPath();
             while (path) |r| : (path = r.parent) switch (r.item) {
-                .captured => try moveWords(gc, regs[0..frame.plan.params.len]),
                 .scope => |s| try moveWords(gc, regs[s.base..][0..s.names.len]),
                 .argument => |a| try moveWords(gc, regs[a.base..][0..a.done]),
                 .initializer => |i| try moveWords(gc, regs[i.scope.base..][i.index + 1 .. i.scope.names.len]),
@@ -588,11 +671,14 @@ pub const Roots = struct {
             switch (inst.op) {
                 .literal, .lookup, .exit => try gc.move(&inst.imm),
                 .call, .recur => try roots.movePlan(gc, &roots.program.plans[inst.imm]),
+                .direct_prompt => {
+                    try roots.movePlan(gc, &roots.program.plans[inst.imm]);
+                    try roots.movePlan(gc, &roots.program.plans[inst.b]);
+                },
                 else => {},
             }
             var cur = path;
             while (cur) |r| : (cur = r.parent) switch (r.item) {
-                .captured => {},
                 .scope => |s| try moveWords(gc, s.names),
                 .argument => |*a| {
                     try gc.move(&a.fun);
@@ -614,8 +700,10 @@ pub const Roots = struct {
 };
 
 fn count(h: *Heap, fun: u32, arity: usize) !void {
-    const counter = try h.getptr(.fun, .cnt, fun);
-    counter.* += 1;
+    if (fun != nil) {
+        const counter = try h.getptr(.fun, .cnt, fun);
+        counter.* += 1;
+    }
     Profile.recordCall(.fun);
     Profile.recordCallArity(arity);
 }
@@ -668,7 +756,10 @@ fn compile(p: *Program, first: u8) !void {
             },
             else => return err,
         };
-        if (plan.boxed) params.?.item = .captured;
+        plan.boxed = params.?.item.scope.boxed;
+        for (plan.code.items, plan.paths.items) |*inst, path| {
+            if (inst.op == .assign) resolveStore(inst, path);
+        }
     }
     if (comptime Profile.enabled) {
         Profile.stats.bytecode_compile_ns += @intCast(std.Io.Clock.awake.now(p.heap.cap).nanoseconds - start);
@@ -723,11 +814,16 @@ pub fn enter(cache: *Cache, step: *Step, fun: u32, args: []const u32) !?Result {
             .move => regs[inst.dst] = regs[a],
             .assign => {
                 regs[inst.dst] = regs[a];
-                if (plan.boxed and inst.dst < plan.params.len) {
-                    const scope = try h.v32slice(try h.get(.duo, .car, env));
-                    scope[2 * inst.dst + 1] = regs[a];
-                }
+                var store = env;
+                for (0..inst.b) |_| store = try h.get(.duo, .cdr, store);
+                const slots = try h.v32slice(try h.get(.duo, .car, store));
+                slots[inst.imm] = regs[a];
             },
+            .bind => {
+                const scope = plan.paths.items[pc - 1].?.item.scope;
+                env = try bindScope(h, env, scope.names, regs[scope.base..]);
+            },
+            .unbind => env = try h.get(.duo, .cdr, env),
             .closure => regs[inst.dst] = try h.new(.fun, .{
                 .sym = regs[a],
                 .par = regs[a + 1],
@@ -777,7 +873,7 @@ pub fn enter(cache: *Cache, step: *Step, fun: u32, args: []const u32) !?Result {
                     regs[inst.dst] = @as(u31, @bitCast(result[0]));
                 }
             },
-            .call, .recur, .invoke, .prompt, .send => {
+            .call, .recur, .invoke, .prompt, .direct_prompt, .send => {
                 const caller = Frame{ .plan = plan, .pc = @intCast(pc - 1), .base = @intCast(base), .env = env };
                 var callee: u32 = undefined;
                 if (inst.op == .send) {
@@ -793,7 +889,12 @@ pub fn enter(cache: *Cache, step: *Step, fun: u32, args: []const u32) !?Result {
                     var offset = a;
                     var next: *Plan = undefined;
                     var parent: u32 = undefined;
-                    if (inst.op == .invoke or inst.op == .prompt) {
+                    if (inst.op == .direct_prompt) {
+                        callee = nil;
+                        next = &p.plans[inst.imm];
+                        parent = env;
+                        offset += 1;
+                    } else if (inst.op == .invoke or inst.op == .prompt) {
                         const prompt = inst.op == .prompt;
                         callee = regs[a + @as(u8, @intFromBool(prompt))];
                         if (tag(callee) != .fun) break;
@@ -812,7 +913,7 @@ pub fn enter(cache: *Cache, step: *Step, fun: u32, args: []const u32) !?Result {
                     } else {
                         stack[depth] = caller;
                         depth += 1;
-                        if (inst.op == .prompt) {
+                        if (inst.op == .prompt or inst.op == .direct_prompt) {
                             stack[depth - 1].outer = prompt_depth;
                             prompt_depth = @intCast(depth);
                         }
@@ -841,10 +942,14 @@ pub fn enter(cache: *Cache, step: *Step, fun: u32, args: []const u32) !?Result {
                     // A singleton DO restores its own environment on return.
                     var path = plan.paths.items[pc - 1];
                     var cur = path;
-                    while (cur) |r| : (cur = r.parent) {
-                        if (r.item == .sequence) path = r.parent;
-                    }
                     run.env = env;
+                    while (cur) |r| : (cur = r.parent) {
+                        if (r.item == .scope and r.item.scope.boxed) env = try h.get(.duo, .cdr, env);
+                        if (r.item == .sequence) {
+                            path = r.parent;
+                            run.env = env;
+                        }
+                    }
                     try publish(h, run, path, regs);
                     run.exp = W.nah;
                     run.val = value;
@@ -863,7 +968,7 @@ pub fn enter(cache: *Cache, step: *Step, fun: u32, args: []const u32) !?Result {
         }
     }
 
-    for (stack[0..depth]) |frame| try frame.restore(h, run, words);
+    for (stack[0..depth]) |frame| try frame.restore(p, run);
     if (pc == 0) {
         // Window full. The callee is already selected and
         // counted, but no part of its body has run.
