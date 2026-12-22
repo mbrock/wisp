@@ -127,10 +127,12 @@
   (%cond clauses))
 
 (defmacro and-2 (x y)
-  (list 'if x y x))
+  (list 'if x y nil))
 
 (defmacro or-2 (x y)
-  (list 'if x x y))
+  ;; A fresh uninterned temporary, not a permanent key in the package.
+  (let ((value (read-from-string "#:or-value")))
+    (list 'let (list (list value x)) (list 'if value value y))))
 
 (defun nil? (x)
   (eq? x nil))
@@ -159,16 +161,26 @@
 (defun append-2 (xs ys)
   (if (nil? xs) ys
       (cons (head xs)
-            (append (tail xs) ys))))
+            (append-2 (tail xs) ys))))
+
+;; Build from the right so each prefix is copied once and the last
+;; argument is shared, even when it is a non-list tail.
+(defun %append (xss)
+  (if (nil? (tail xss)) (head xss)
+      (append-2 (head xss) (%append (tail xss)))))
 
 (defun append (&rest xss)
-  (reduce #'append-2 xss '()))
+  (%append xss))
+
+(defun %short-circuit (combine xs)
+  (if (nil? (tail xs)) (head xs)
+      (call combine (head xs) (%short-circuit combine (tail xs)))))
 
 (defmacro and (&rest xs)
-  (reduce #'and-2 xs t))
+  (if (nil? xs) t (%short-circuit #'and-2 xs)))
 
 (defmacro or (&rest xs)
-  (reduce #'or-2 xs nil))
+  (%short-circuit #'or-2 xs))
 
 (defun snoc (x y)
   (cons y x))
@@ -470,12 +482,12 @@
     (%vector-for-each xs f (+ i 1))))
 
 (defun vector-for-each-backwards (xs f)
-  (%vector-for-each xs f (vector-length xs) nil))
+  (%vector-for-each-backwards xs f (vector-length xs)))
 
 (defun %vector-for-each-backwards (xs f i)
-  (when (< i (vector-length xs))
-    (call f (vector-get xs i))
-    (%vector-for-each xs f (+ i 1))))
+  (when (< 0 i)
+    (call f (vector-get xs (- i 1)))
+    (%vector-for-each-backwards xs f (- i 1))))
 
 
 

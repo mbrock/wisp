@@ -2189,6 +2189,38 @@ test "SYMBOL-NAME" {
     );
 }
 
+test "short circuit forms evaluate each operand at most once, including SOME?" {
+    try expectEval("(t nil 7 9 1 nil 2 3 3)",
+        \\(let ((n 0))
+        \\  (list (and) (or) (and 7) (or nil 9)
+        \\        (or (do (set! n (+ n 1)) n) 2 3 4 5 6 7 8)
+        \\        (and t (do (set! n (+ n 1)) nil) (set! n 99) t)
+        \\        n (some? (fn (x) (set! n (+ n 1)) n) '(a b)) n))
+    );
+    try expectEval("(42 9)",
+        \\(handle (or (send! :value 1) 9)
+        \\  (:value (x k) (list (call k 42) (call k nil))))
+    );
+}
+
+test "APPEND copies prefixes and shares only the last tail" {
+    try expectEval("(nil t (a b c d) nil t (a b) c)",
+        \\(let ((xs (list 'a 'b)) (ys (list 'd)))
+        \\  (let ((result (append xs nil '(c) ys)))
+        \\    (list (append) (eq? xs (append xs)) result (eq? result xs)
+        \\          (eq? ys (tail (tail (tail result)))) xs (tail (tail (append xs 'c))))))
+    );
+}
+
+test "backwards vector iteration visits every element once, including index zero" {
+    try expectEval("(1 2 3)",
+        \\(let ((seen nil))
+        \\  (vector-for-each-backwards (vector) (fn (x) (set! seen 0)))
+        \\  (vector-for-each-backwards (vector 1 2 3) (fn (x) (set! seen (cons x seen))))
+        \\  seen)
+    );
+}
+
 test "STRING-SEARCH" {
     try expectEval(
         \\3
