@@ -201,14 +201,21 @@ fn calm(tidy: *Tidy) bool {
     return r;
 }
 
+inline fn isPointer(x: u32) bool {
+    const tag = x >> 27;
+    return tag >= @intFromEnum(Tag.duo) and tag <= @intFromEnum(Tag.ext);
+}
+
 fn pullV32(tidy: *Tidy) !void {
     const tab = &tidy.new.v32;
 
     var i = tab.scan;
 
     while (i < tab.list.items.len) : (i += 1) {
+        const x = tab.list.items[i];
+        if (!isPointer(x)) continue;
         // Copying a nested vector can relocate the word buffer.
-        const new = try tidy.copy(tab.list.items[i]);
+        const new = try tidy.copy(x);
         tab.list.items[i] = new;
     }
 
@@ -229,9 +236,24 @@ fn pull(tidy: *Tidy, comptime tag: Tag) !void {
 fn drag(tidy: *Tidy, comptime tag: Tag, tab: *Tab(tag), i: Ptr.Idx) !void {
     inline for (comptime std.meta.fieldNames(Col(tag)), 0..) |_, j| {
         const col: Col(tag) = @enumFromInt(j);
-        // Copy can grow this same table. Reacquire the cell afterwards.
-        const new = try tidy.copy(tab.cell(col, i).*);
-        tab.cell(col, i).* = new;
+        const x = tab.cell(col, i).*;
+        if (isPointer(x)) {
+            // Copy can grow this same table. Reacquire the cell afterwards.
+            const new = try tidy.copy(x);
+            tab.cell(col, i).* = new;
+        }
+    }
+}
+
+test "the scan filter matches the pointer tables for every tag prefix" {
+    for (0..32) |bits| {
+        var expected = false;
+        inline for (Wisp.pointerTags) |tag| {
+            if (@intFromEnum(@as(Tag, tag)) == bits) expected = true;
+        }
+        const first = @as(u32, @intCast(bits)) << 27;
+        try std.testing.expectEqual(expected, isPointer(first));
+        try std.testing.expectEqual(expected, isPointer(first | 0x07ffffff));
     }
 }
 
