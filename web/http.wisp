@@ -123,9 +123,7 @@
     (route-mismatch (v k) nil)))
 
 (defun route-request ()
-  (print 'request)
   (let* ((parts (parse-request)))
-    (print `(request ,parts))
     (for-each *routes*
       (fn (route)
         (%try-route (head route) (second route) parts)))

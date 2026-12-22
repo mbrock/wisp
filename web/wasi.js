@@ -93,30 +93,21 @@ export default class WASI {
           return new Uint8Array(this.memory.buffer, buf, bufLen);
         });
 
-        // XXX: verify that this handles multiple lines correctly
-        for (let iov of buffers) {
-          const newline = 10;
-          let i = 0;
-          let newlineIndex = iov.lastIndexOf(newline, i);
-          if (newlineIndex > -1) {
-            let line = "",
-              decoder = new TextDecoder();
-
-            for (let buffer of this.buffers[fd]) {
-              line += decoder.decode(buffer, { stream: true });
-            }
-
-            line += decoder.decode(iov.slice(0, newlineIndex));
-
+        const pending = this.buffers[fd];
+        for (const iov of buffers) {
+          let start = 0;
+          for (let end = iov.indexOf(10); end !== -1; end = iov.indexOf(10, start)) {
+            const decoder = new TextDecoder();
+            let line = "";
+            for (const chunk of pending) line += decoder.decode(chunk, { stream: true });
+            pending.length = 0;
+            line += decoder.decode(iov.subarray(start, end));
             if (fd === WASI_STDOUT_FILENO) console.log(line);
-            else if (fd === WASI_STDERR_FILENO) console.warn(line);
-
-            this.buffers[fd] = [iov.slice(newlineIndex + 1)];
-            i = newlineIndex + 1;
+            else console.warn(line);
+            start = end + 1;
           }
-
-          this.buffers[fd].push(new Uint8Array(iov.slice(i)));
-
+          // Wasm reuses the source bytes as soon as fd_write returns.
+          if (start < iov.length) pending.push(iov.slice(start));
           written += iov.byteLength;
         }
 
