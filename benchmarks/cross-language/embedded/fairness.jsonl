@@ -1,0 +1,288 @@
+{"block": 0, "iterations": 3000000, "build": "ready-vm", "case": "probe", "ping_us": 316.736, "overlap": true, "work_us": 86504.18}
+{"block": 0, "iterations": 3000000, "build": "before-vm", "case": "burst", "work_us": 339023.751, "started_before_first_finish": 1}
+{"block": 0, "iterations": 3000000, "build": "before-vm", "case": "probe", "ping_us": 83636.504, "overlap": false, "work_us": 83914.962}
+{"block": 0, "iterations": 3000000, "build": "ready-vm", "case": "burst", "work_us": 354730.972, "started_before_first_finish": 4}
+{"block": 0, "iterations": 3000000, "build": "ready-vm", "case": "solo", "work_us": 87408.033}
+{"block": 0, "iterations": 3000000, "build": "before-vm", "case": "solo", "work_us": 86673.248}
+{"block": 1, "iterations": 3000000, "build": "ready-vm", "case": "probe", "ping_us": 231.567, "overlap": true, "work_us": 86196.725}
+{"block": 1, "iterations": 3000000, "build": "ready-vm", "case": "solo", "work_us": 86943.421}
+{"block": 1, "iterations": 3000000, "build": "before-vm", "case": "probe", "ping_us": 82615.278, "overlap": false, "work_us": 82973.221}
+{"block": 1, "iterations": 3000000, "build": "ready-vm", "case": "burst", "work_us": 344249.94, "started_before_first_finish": 4}
+{"block": 1, "iterations": 3000000, "build": "before-vm", "case": "solo", "work_us": 88203.457}
+{"block": 1, "iterations": 3000000, "build": "before-vm", "case": "burst", "work_us": 333370.301, "started_before_first_finish": 1}
+{"block": 2, "iterations": 3000000, "build": "ready-vm", "case": "probe", "ping_us": 219.125, "overlap": true, "work_us": 108542.049}
+{"block": 2, "iterations": 3000000, "build": "before-vm", "case": "probe", "ping_us": 81472.815, "overlap": false, "work_us": 81684.077}
+{"block": 2, "iterations": 3000000, "build": "before-vm", "case": "solo", "work_us": 81661.64}
+{"block": 2, "iterations": 3000000, "build": "ready-vm", "case": "solo", "work_us": 86051.478}
+{"block": 2, "iterations": 3000000, "build": "before-vm", "case": "burst", "work_us": 369272.43, "started_before_first_finish": 1}
+{"block": 2, "iterations": 3000000, "build": "ready-vm", "case": "burst", "work_us": 337292.78, "started_before_first_finish": 4}
+{"block": 3, "iterations": 3000000, "build": "before-vm", "case": "solo", "work_us": 81710.504}
+{"block": 3, "iterations": 3000000, "build": "ready-vm", "case": "solo", "work_us": 85330.006}
+{"block": 3, "iterations": 3000000, "build": "ready-vm", "case": "probe", "ping_us": 303.056, "overlap": true, "work_us": 86415.782}
+{"block": 3, "iterations": 3000000, "build": "before-vm", "case": "probe", "ping_us": 101931.802, "overlap": false, "work_us": 102208.714}
+{"block": 3, "iterations": 3000000, "build": "ready-vm", "case": "burst", "work_us": 353732.078, "started_before_first_finish": 4}
+{"block": 3, "iterations": 3000000, "build": "before-vm", "case": "burst", "work_us": 360537.741, "started_before_first_finish": 1}
+{"block": 4, "iterations": 3000000, "build": "before-vm", "case": "probe", "ping_us": 82061.222, "overlap": false, "work_us": 82298.434}
+{"block": 4, "iterations": 3000000, "build": "ready-vm", "case": "burst", "work_us": 336558.811, "started_before_first_finish": 4}
+{"block": 4, "iterations": 3000000, "build": "before-vm", "case": "solo", "work_us": 81692.246}
+{"block": 4, "iterations": 3000000, "build": "ready-vm", "case": "solo", "work_us": 86115.545}
+{"block": 4, "iterations": 3000000, "build": "ready-vm", "case": "probe", "ping_us": 217.306, "overlap": true, "work_us": 83865.228}
+{"block": 4, "iterations": 3000000, "build": "before-vm", "case": "burst", "work_us": 333010.45, "started_before_first_finish": 1}
+{"block": 5, "iterations": 3000000, "build": "before-vm", "case": "probe", "ping_us": 83094.639, "overlap": false, "work_us": 83384.314}
+{"block": 5, "iterations": 3000000, "build": "before-vm", "case": "burst", "work_us": 338206.419, "started_before_first_finish": 1}
+{"block": 5, "iterations": 3000000, "build": "ready-vm", "case": "probe", "ping_us": 294.327, "overlap": true, "work_us": 87793.274}
+{"block": 5, "iterations": 3000000, "build": "ready-vm", "case": "solo", "work_us": 86618.794}
+{"block": 5, "iterations": 3000000, "build": "ready-vm", "case": "burst", "work_us": 364512.442, "started_before_first_finish": 4}
+{"block": 5, "iterations": 3000000, "build": "before-vm", "case": "solo", "work_us": 83034.956}
+{"block": 6, "iterations": 3000000, "build": "ready-vm", "case": "probe", "ping_us": 297.869, "overlap": true, "work_us": 90804.698}
+{"block": 6, "iterations": 3000000, "build": "before-vm", "case": "solo", "work_us": 112429.413}
+{"block": 6, "iterations": 3000000, "build": "before-vm", "case": "probe", "ping_us": 104832.019, "overlap": false, "work_us": 105143.23}
+{"block": 6, "iterations": 3000000, "build": "ready-vm", "case": "burst", "work_us": 436311.44, "started_before_first_finish": 4}
+{"block": 6, "iterations": 3000000, "build": "ready-vm", "case": "solo", "work_us": 98676.245}
+{"block": 6, "iterations": 3000000, "build": "before-vm", "case": "burst", "work_us": 337614.594, "started_before_first_finish": 1}
+{"block": 7, "iterations": 3000000, "build": "before-vm", "case": "burst", "work_us": 356223.498, "started_before_first_finish": 1}
+{"block": 7, "iterations": 3000000, "build": "ready-vm", "case": "probe", "ping_us": 215.649, "overlap": true, "work_us": 86531.089}
+{"block": 7, "iterations": 3000000, "build": "before-vm", "case": "probe", "ping_us": 81855.057, "overlap": false, "work_us": 82085.915}
+{"block": 7, "iterations": 3000000, "build": "before-vm", "case": "solo", "work_us": 81855.323}
+{"block": 7, "iterations": 3000000, "build": "ready-vm", "case": "burst", "work_us": 341227.251, "started_before_first_finish": 4}
+{"block": 7, "iterations": 3000000, "build": "ready-vm", "case": "solo", "work_us": 103377.515}
+{"block": 8, "iterations": 3000000, "build": "before-vm", "case": "probe", "ping_us": 99813.854, "overlap": false, "work_us": 100063.811}
+{"block": 8, "iterations": 3000000, "build": "before-vm", "case": "burst", "work_us": 340727.362, "started_before_first_finish": 1}
+{"block": 8, "iterations": 3000000, "build": "ready-vm", "case": "burst", "work_us": 344130.302, "started_before_first_finish": 4}
+{"block": 8, "iterations": 3000000, "build": "ready-vm", "case": "probe", "ping_us": 236.9, "overlap": true, "work_us": 88124.12}
+{"block": 8, "iterations": 3000000, "build": "before-vm", "case": "solo", "work_us": 94688.279}
+{"block": 8, "iterations": 3000000, "build": "ready-vm", "case": "solo", "work_us": 105645.475}
+{"block": 9, "iterations": 3000000, "build": "ready-vm", "case": "probe", "ping_us": 244.092, "overlap": true, "work_us": 117784.548}
+{"block": 9, "iterations": 3000000, "build": "before-vm", "case": "probe", "ping_us": 86876.953, "overlap": false, "work_us": 87153.086}
+{"block": 9, "iterations": 3000000, "build": "ready-vm", "case": "solo", "work_us": 85006.164}
+{"block": 9, "iterations": 3000000, "build": "ready-vm", "case": "burst", "work_us": 352483.82, "started_before_first_finish": 4}
+{"block": 9, "iterations": 3000000, "build": "before-vm", "case": "solo", "work_us": 85036.733}
+{"block": 9, "iterations": 3000000, "build": "before-vm", "case": "burst", "work_us": 360942.668, "started_before_first_finish": 1}
+{"block": 10, "iterations": 3000000, "build": "before-vm", "case": "burst", "work_us": 340709.738, "started_before_first_finish": 1}
+{"block": 10, "iterations": 3000000, "build": "ready-vm", "case": "solo", "work_us": 86852.105}
+{"block": 10, "iterations": 3000000, "build": "before-vm", "case": "probe", "ping_us": 82059.269, "overlap": false, "work_us": 82322.391}
+{"block": 10, "iterations": 3000000, "build": "before-vm", "case": "solo", "work_us": 85702.942}
+{"block": 10, "iterations": 3000000, "build": "ready-vm", "case": "burst", "work_us": 346184.748, "started_before_first_finish": 4}
+{"block": 10, "iterations": 3000000, "build": "ready-vm", "case": "probe", "ping_us": 336.62, "overlap": true, "work_us": 86593.653}
+{"block": 11, "iterations": 3000000, "build": "ready-vm", "case": "solo", "work_us": 86184.397}
+{"block": 11, "iterations": 3000000, "build": "before-vm", "case": "burst", "work_us": 330594.544, "started_before_first_finish": 1}
+{"block": 11, "iterations": 3000000, "build": "ready-vm", "case": "burst", "work_us": 342571.84, "started_before_first_finish": 4}
+{"block": 11, "iterations": 3000000, "build": "before-vm", "case": "solo", "work_us": 83761.23}
+{"block": 11, "iterations": 3000000, "build": "before-vm", "case": "probe", "ping_us": 83112.92, "overlap": false, "work_us": 83356.896}
+{"block": 11, "iterations": 3000000, "build": "ready-vm", "case": "probe", "ping_us": 244.551, "overlap": true, "work_us": 85986.067}
+{"block": 12, "iterations": 3000000, "build": "before-vm", "case": "burst", "work_us": 333098.14, "started_before_first_finish": 1}
+{"block": 12, "iterations": 3000000, "build": "ready-vm", "case": "probe", "ping_us": 221.082, "overlap": true, "work_us": 94764.473}
+{"block": 12, "iterations": 3000000, "build": "ready-vm", "case": "burst", "work_us": 346835.444, "started_before_first_finish": 4}
+{"block": 12, "iterations": 3000000, "build": "before-vm", "case": "probe", "ping_us": 84150.868, "overlap": false, "work_us": 84451.949}
+{"block": 12, "iterations": 3000000, "build": "ready-vm", "case": "solo", "work_us": 85996.706}
+{"block": 12, "iterations": 3000000, "build": "before-vm", "case": "solo", "work_us": 84914.817}
+{"block": 13, "iterations": 3000000, "build": "before-vm", "case": "solo", "work_us": 82677.39}
+{"block": 13, "iterations": 3000000, "build": "ready-vm", "case": "solo", "work_us": 88999.978}
+{"block": 13, "iterations": 3000000, "build": "before-vm", "case": "probe", "ping_us": 87483.872, "overlap": false, "work_us": 87739.212}
+{"block": 13, "iterations": 3000000, "build": "ready-vm", "case": "probe", "ping_us": 224.24, "overlap": true, "work_us": 87805.824}
+{"block": 13, "iterations": 3000000, "build": "ready-vm", "case": "burst", "work_us": 370263.169, "started_before_first_finish": 4}
+{"block": 13, "iterations": 3000000, "build": "before-vm", "case": "burst", "work_us": 361368.702, "started_before_first_finish": 1}
+{"block": 14, "iterations": 3000000, "build": "before-vm", "case": "probe", "ping_us": 82430.86, "overlap": false, "work_us": 82716.475}
+{"block": 14, "iterations": 3000000, "build": "ready-vm", "case": "solo", "work_us": 85129.078}
+{"block": 14, "iterations": 3000000, "build": "ready-vm", "case": "burst", "work_us": 344913.45, "started_before_first_finish": 4}
+{"block": 14, "iterations": 3000000, "build": "before-vm", "case": "burst", "work_us": 327976.796, "started_before_first_finish": 1}
+{"block": 14, "iterations": 3000000, "build": "before-vm", "case": "solo", "work_us": 82948.794}
+{"block": 14, "iterations": 3000000, "build": "ready-vm", "case": "probe", "ping_us": 272.876, "overlap": true, "work_us": 100802.177}
+{"block": 15, "iterations": 3000000, "build": "before-vm", "case": "probe", "ping_us": 82209.546, "overlap": false, "work_us": 82559.772}
+{"block": 15, "iterations": 3000000, "build": "before-vm", "case": "solo", "work_us": 81907.329}
+{"block": 15, "iterations": 3000000, "build": "ready-vm", "case": "burst", "work_us": 339246.807, "started_before_first_finish": 4}
+{"block": 15, "iterations": 3000000, "build": "ready-vm", "case": "probe", "ping_us": 247.888, "overlap": true, "work_us": 85067.437}
+{"block": 15, "iterations": 3000000, "build": "before-vm", "case": "burst", "work_us": 333391.159, "started_before_first_finish": 1}
+{"block": 15, "iterations": 3000000, "build": "ready-vm", "case": "solo", "work_us": 89884.212}
+{"block": 16, "iterations": 3000000, "build": "ready-vm", "case": "burst", "work_us": 339815.265, "started_before_first_finish": 4}
+{"block": 16, "iterations": 3000000, "build": "before-vm", "case": "probe", "ping_us": 82851.73, "overlap": false, "work_us": 83121.512}
+{"block": 16, "iterations": 3000000, "build": "before-vm", "case": "burst", "work_us": 332515.017, "started_before_first_finish": 1}
+{"block": 16, "iterations": 3000000, "build": "ready-vm", "case": "solo", "work_us": 86256.465}
+{"block": 16, "iterations": 3000000, "build": "before-vm", "case": "solo", "work_us": 95165.671}
+{"block": 16, "iterations": 3000000, "build": "ready-vm", "case": "probe", "ping_us": 239.189, "overlap": true, "work_us": 89452.676}
+{"block": 17, "iterations": 3000000, "build": "ready-vm", "case": "solo", "work_us": 101194.862}
+{"block": 17, "iterations": 3000000, "build": "ready-vm", "case": "probe", "ping_us": 227.856, "overlap": true, "work_us": 107400.346}
+{"block": 17, "iterations": 3000000, "build": "ready-vm", "case": "burst", "work_us": 449690.198, "started_before_first_finish": 4}
+{"block": 17, "iterations": 3000000, "build": "before-vm", "case": "burst", "work_us": 366587.422, "started_before_first_finish": 1}
+{"block": 17, "iterations": 3000000, "build": "before-vm", "case": "probe", "ping_us": 85008.625, "overlap": false, "work_us": 85345.274}
+{"block": 17, "iterations": 3000000, "build": "before-vm", "case": "solo", "work_us": 88765.47}
+{"block": 18, "iterations": 3000000, "build": "ready-vm", "case": "solo", "work_us": 106198.637}
+{"block": 18, "iterations": 3000000, "build": "before-vm", "case": "probe", "ping_us": 90475.528, "overlap": false, "work_us": 90727.113}
+{"block": 18, "iterations": 3000000, "build": "ready-vm", "case": "burst", "work_us": 377070.441, "started_before_first_finish": 4}
+{"block": 18, "iterations": 3000000, "build": "before-vm", "case": "burst", "work_us": 334047.572, "started_before_first_finish": 1}
+{"block": 18, "iterations": 3000000, "build": "ready-vm", "case": "probe", "ping_us": 234.486, "overlap": true, "work_us": 86939.242}
+{"block": 18, "iterations": 3000000, "build": "before-vm", "case": "solo", "work_us": 83323.414}
+{"block": 19, "iterations": 3000000, "build": "before-vm", "case": "solo", "work_us": 83248.958}
+{"block": 19, "iterations": 3000000, "build": "ready-vm", "case": "probe", "ping_us": 232.556, "overlap": true, "work_us": 91688.731}
+{"block": 19, "iterations": 3000000, "build": "before-vm", "case": "probe", "ping_us": 86270.104, "overlap": false, "work_us": 86517.556}
+{"block": 19, "iterations": 3000000, "build": "ready-vm", "case": "burst", "work_us": 351243.067, "started_before_first_finish": 4}
+{"block": 19, "iterations": 3000000, "build": "ready-vm", "case": "solo", "work_us": 86040.77}
+{"block": 19, "iterations": 3000000, "build": "before-vm", "case": "burst", "work_us": 328582.104, "started_before_first_finish": 1}
+{"block": 20, "iterations": 3000000, "build": "before-vm", "case": "solo", "work_us": 83125.463}
+{"block": 20, "iterations": 3000000, "build": "before-vm", "case": "probe", "ping_us": 83414.398, "overlap": false, "work_us": 83714.617}
+{"block": 20, "iterations": 3000000, "build": "before-vm", "case": "burst", "work_us": 335389.103, "started_before_first_finish": 1}
+{"block": 20, "iterations": 3000000, "build": "ready-vm", "case": "solo", "work_us": 84945.543}
+{"block": 20, "iterations": 3000000, "build": "ready-vm", "case": "burst", "work_us": 354033.371, "started_before_first_finish": 4}
+{"block": 20, "iterations": 3000000, "build": "ready-vm", "case": "probe", "ping_us": 229.302, "overlap": true, "work_us": 84940.552}
+{"block": 0, "iterations": 50000, "build": "ready-source", "case": "probe", "ping_us": 297.297, "overlap": true, "work_us": 29568.813}
+{"block": 0, "iterations": 50000, "build": "before-source", "case": "burst", "work_us": 125995.128, "started_before_first_finish": 1}
+{"block": 0, "iterations": 50000, "build": "before-source", "case": "probe", "ping_us": 27515.294, "overlap": false, "work_us": 27797.436}
+{"block": 0, "iterations": 50000, "build": "ready-source", "case": "burst", "work_us": 109635.858, "started_before_first_finish": 4}
+{"block": 0, "iterations": 50000, "build": "ready-source", "case": "solo", "work_us": 28118.191}
+{"block": 0, "iterations": 50000, "build": "before-source", "case": "solo", "work_us": 27983.397}
+{"block": 1, "iterations": 50000, "build": "ready-source", "case": "probe", "ping_us": 245.753, "overlap": true, "work_us": 27691.442}
+{"block": 1, "iterations": 50000, "build": "ready-source", "case": "solo", "work_us": 36226.083}
+{"block": 1, "iterations": 50000, "build": "before-source", "case": "probe", "ping_us": 26970.275, "overlap": false, "work_us": 27280.044}
+{"block": 1, "iterations": 50000, "build": "ready-source", "case": "burst", "work_us": 106893.497, "started_before_first_finish": 4}
+{"block": 1, "iterations": 50000, "build": "before-source", "case": "solo", "work_us": 27021.216}
+{"block": 1, "iterations": 50000, "build": "before-source", "case": "burst", "work_us": 104943.903, "started_before_first_finish": 1}
+{"block": 2, "iterations": 50000, "build": "ready-source", "case": "probe", "ping_us": 323.857, "overlap": true, "work_us": 27737.41}
+{"block": 2, "iterations": 50000, "build": "before-source", "case": "probe", "ping_us": 28125.985, "overlap": false, "work_us": 28616.1}
+{"block": 2, "iterations": 50000, "build": "before-source", "case": "solo", "work_us": 40083.422}
+{"block": 2, "iterations": 50000, "build": "ready-source", "case": "solo", "work_us": 58767.7}
+{"block": 2, "iterations": 50000, "build": "before-source", "case": "burst", "work_us": 112310.801, "started_before_first_finish": 1}
+{"block": 2, "iterations": 50000, "build": "ready-source", "case": "burst", "work_us": 113748.603, "started_before_first_finish": 4}
+{"block": 3, "iterations": 50000, "build": "before-source", "case": "solo", "work_us": 27190.43}
+{"block": 3, "iterations": 50000, "build": "ready-source", "case": "solo", "work_us": 27577.697}
+{"block": 3, "iterations": 50000, "build": "ready-source", "case": "probe", "ping_us": 366.519, "overlap": true, "work_us": 28164.949}
+{"block": 3, "iterations": 50000, "build": "before-source", "case": "probe", "ping_us": 27705.266, "overlap": false, "work_us": 28076.373}
+{"block": 3, "iterations": 50000, "build": "ready-source", "case": "burst", "work_us": 153931.136, "started_before_first_finish": 4}
+{"block": 3, "iterations": 50000, "build": "before-source", "case": "burst", "work_us": 123484.881, "started_before_first_finish": 1}
+{"block": 4, "iterations": 50000, "build": "before-source", "case": "probe", "ping_us": 31311.873, "overlap": false, "work_us": 31615.743}
+{"block": 4, "iterations": 50000, "build": "ready-source", "case": "burst", "work_us": 108474.095, "started_before_first_finish": 4}
+{"block": 4, "iterations": 50000, "build": "before-source", "case": "solo", "work_us": 27295.658}
+{"block": 4, "iterations": 50000, "build": "ready-source", "case": "solo", "work_us": 28016.251}
+{"block": 4, "iterations": 50000, "build": "ready-source", "case": "probe", "ping_us": 244.841, "overlap": true, "work_us": 29675.197}
+{"block": 4, "iterations": 50000, "build": "before-source", "case": "burst", "work_us": 108071.881, "started_before_first_finish": 1}
+{"block": 5, "iterations": 50000, "build": "before-source", "case": "probe", "ping_us": 30203.786, "overlap": false, "work_us": 30550.174}
+{"block": 5, "iterations": 50000, "build": "before-source", "case": "burst", "work_us": 106088.56, "started_before_first_finish": 1}
+{"block": 5, "iterations": 50000, "build": "ready-source", "case": "probe", "ping_us": 273.04, "overlap": true, "work_us": 28454.897}
+{"block": 5, "iterations": 50000, "build": "ready-source", "case": "solo", "work_us": 27467.166}
+{"block": 5, "iterations": 50000, "build": "ready-source", "case": "burst", "work_us": 117283.3, "started_before_first_finish": 4}
+{"block": 5, "iterations": 50000, "build": "before-source", "case": "solo", "work_us": 27009.422}
+{"block": 6, "iterations": 50000, "build": "ready-source", "case": "probe", "ping_us": 321.586, "overlap": true, "work_us": 27475.23}
+{"block": 6, "iterations": 50000, "build": "before-source", "case": "solo", "work_us": 27438.907}
+{"block": 6, "iterations": 50000, "build": "before-source", "case": "probe", "ping_us": 29337.792, "overlap": false, "work_us": 29651.645}
+{"block": 6, "iterations": 50000, "build": "ready-source", "case": "burst", "work_us": 147150.176, "started_before_first_finish": 4}
+{"block": 6, "iterations": 50000, "build": "ready-source", "case": "solo", "work_us": 39108.444}
+{"block": 6, "iterations": 50000, "build": "before-source", "case": "burst", "work_us": 152923.839, "started_before_first_finish": 1}
+{"block": 7, "iterations": 50000, "build": "before-source", "case": "burst", "work_us": 132019.292, "started_before_first_finish": 1}
+{"block": 7, "iterations": 50000, "build": "ready-source", "case": "probe", "ping_us": 324.182, "overlap": true, "work_us": 27558.06}
+{"block": 7, "iterations": 50000, "build": "before-source", "case": "probe", "ping_us": 26837.224, "overlap": false, "work_us": 27143.434}
+{"block": 7, "iterations": 50000, "build": "before-source", "case": "solo", "work_us": 26905.806}
+{"block": 7, "iterations": 50000, "build": "ready-source", "case": "burst", "work_us": 116656.939, "started_before_first_finish": 4}
+{"block": 7, "iterations": 50000, "build": "ready-source", "case": "solo", "work_us": 27862.8}
+{"block": 8, "iterations": 50000, "build": "before-source", "case": "probe", "ping_us": 28263.469, "overlap": false, "work_us": 28589.404}
+{"block": 8, "iterations": 50000, "build": "before-source", "case": "burst", "work_us": 105757.889, "started_before_first_finish": 1}
+{"block": 8, "iterations": 50000, "build": "ready-source", "case": "burst", "work_us": 117665.768, "started_before_first_finish": 4}
+{"block": 8, "iterations": 50000, "build": "ready-source", "case": "probe", "ping_us": 236.572, "overlap": true, "work_us": 31531.205}
+{"block": 8, "iterations": 50000, "build": "before-source", "case": "solo", "work_us": 26877.449}
+{"block": 8, "iterations": 50000, "build": "ready-source", "case": "solo", "work_us": 27197.874}
+{"block": 9, "iterations": 50000, "build": "ready-source", "case": "probe", "ping_us": 316.735, "overlap": true, "work_us": 27519.309}
+{"block": 9, "iterations": 50000, "build": "before-source", "case": "probe", "ping_us": 26591.041, "overlap": false, "work_us": 26915.159}
+{"block": 9, "iterations": 50000, "build": "ready-source", "case": "solo", "work_us": 27220.849}
+{"block": 9, "iterations": 50000, "build": "ready-source", "case": "burst", "work_us": 108375.957, "started_before_first_finish": 4}
+{"block": 9, "iterations": 50000, "build": "before-source", "case": "solo", "work_us": 36093.944}
+{"block": 9, "iterations": 50000, "build": "before-source", "case": "burst", "work_us": 119743.377, "started_before_first_finish": 1}
+{"block": 10, "iterations": 50000, "build": "before-source", "case": "burst", "work_us": 119351.966, "started_before_first_finish": 1}
+{"block": 10, "iterations": 50000, "build": "ready-source", "case": "solo", "work_us": 49223.191}
+{"block": 10, "iterations": 50000, "build": "before-source", "case": "probe", "ping_us": 27626.192, "overlap": false, "work_us": 27937.454}
+{"block": 10, "iterations": 50000, "build": "before-source", "case": "solo", "work_us": 34488.571}
+{"block": 10, "iterations": 50000, "build": "ready-source", "case": "burst", "work_us": 113794.3, "started_before_first_finish": 4}
+{"block": 10, "iterations": 50000, "build": "ready-source", "case": "probe", "ping_us": 287.949, "overlap": true, "work_us": 27453.697}
+{"block": 11, "iterations": 50000, "build": "ready-source", "case": "solo", "work_us": 27229.108}
+{"block": 11, "iterations": 50000, "build": "before-source", "case": "burst", "work_us": 111496.567, "started_before_first_finish": 1}
+{"block": 11, "iterations": 50000, "build": "ready-source", "case": "burst", "work_us": 117148.488, "started_before_first_finish": 4}
+{"block": 11, "iterations": 50000, "build": "before-source", "case": "solo", "work_us": 29320.94}
+{"block": 11, "iterations": 50000, "build": "before-source", "case": "probe", "ping_us": 28164.457, "overlap": false, "work_us": 28473.017}
+{"block": 11, "iterations": 50000, "build": "ready-source", "case": "probe", "ping_us": 281.671, "overlap": true, "work_us": 28592.378}
+{"block": 12, "iterations": 50000, "build": "before-source", "case": "burst", "work_us": 110247.185, "started_before_first_finish": 1}
+{"block": 12, "iterations": 50000, "build": "ready-source", "case": "probe", "ping_us": 256.398, "overlap": true, "work_us": 27762.155}
+{"block": 12, "iterations": 50000, "build": "ready-source", "case": "burst", "work_us": 109357.45, "started_before_first_finish": 4}
+{"block": 12, "iterations": 50000, "build": "before-source", "case": "probe", "ping_us": 27288.125, "overlap": false, "work_us": 27625.503}
+{"block": 12, "iterations": 50000, "build": "ready-source", "case": "solo", "work_us": 31253.533}
+{"block": 12, "iterations": 50000, "build": "before-source", "case": "solo", "work_us": 27895.918}
+{"block": 13, "iterations": 50000, "build": "before-source", "case": "solo", "work_us": 27572.035}
+{"block": 13, "iterations": 50000, "build": "ready-source", "case": "solo", "work_us": 27387.271}
+{"block": 13, "iterations": 50000, "build": "before-source", "case": "probe", "ping_us": 26978.7, "overlap": false, "work_us": 27251.477}
+{"block": 13, "iterations": 50000, "build": "ready-source", "case": "probe", "ping_us": 278.744, "overlap": true, "work_us": 27364.763}
+{"block": 13, "iterations": 50000, "build": "ready-source", "case": "burst", "work_us": 133725.45, "started_before_first_finish": 4}
+{"block": 13, "iterations": 50000, "build": "before-source", "case": "burst", "work_us": 140798.249, "started_before_first_finish": 1}
+{"block": 14, "iterations": 50000, "build": "before-source", "case": "probe", "ping_us": 37197.886, "overlap": false, "work_us": 37506.858}
+{"block": 14, "iterations": 50000, "build": "ready-source", "case": "solo", "work_us": 32455.976}
+{"block": 14, "iterations": 50000, "build": "ready-source", "case": "burst", "work_us": 136914.401, "started_before_first_finish": 4}
+{"block": 14, "iterations": 50000, "build": "before-source", "case": "burst", "work_us": 114607.008, "started_before_first_finish": 1}
+{"block": 14, "iterations": 50000, "build": "before-source", "case": "solo", "work_us": 31386.961}
+{"block": 14, "iterations": 50000, "build": "ready-source", "case": "probe", "ping_us": 307.521, "overlap": true, "work_us": 34236.903}
+{"block": 15, "iterations": 50000, "build": "before-source", "case": "probe", "ping_us": 30043.839, "overlap": false, "work_us": 30374.907}
+{"block": 15, "iterations": 50000, "build": "before-source", "case": "solo", "work_us": 29811.851}
+{"block": 15, "iterations": 50000, "build": "ready-source", "case": "burst", "work_us": 110679.935, "started_before_first_finish": 4}
+{"block": 15, "iterations": 50000, "build": "ready-source", "case": "probe", "ping_us": 361.363, "overlap": true, "work_us": 27446.331}
+{"block": 15, "iterations": 50000, "build": "before-source", "case": "burst", "work_us": 114678.315, "started_before_first_finish": 1}
+{"block": 15, "iterations": 50000, "build": "ready-source", "case": "solo", "work_us": 31921.716}
+{"block": 16, "iterations": 50000, "build": "ready-source", "case": "burst", "work_us": 109940.833, "started_before_first_finish": 4}
+{"block": 16, "iterations": 50000, "build": "before-source", "case": "probe", "ping_us": 27419.706, "overlap": false, "work_us": 27754.518}
+{"block": 16, "iterations": 50000, "build": "before-source", "case": "burst", "work_us": 108922.129, "started_before_first_finish": 1}
+{"block": 16, "iterations": 50000, "build": "ready-source", "case": "solo", "work_us": 27638.546}
+{"block": 16, "iterations": 50000, "build": "before-source", "case": "solo", "work_us": 27572.358}
+{"block": 16, "iterations": 50000, "build": "ready-source", "case": "probe", "ping_us": 292.694, "overlap": true, "work_us": 27465.582}
+{"block": 17, "iterations": 50000, "build": "ready-source", "case": "solo", "work_us": 28755.409}
+{"block": 17, "iterations": 50000, "build": "ready-source", "case": "probe", "ping_us": 257.574, "overlap": true, "work_us": 28442.314}
+{"block": 17, "iterations": 50000, "build": "ready-source", "case": "burst", "work_us": 113344.123, "started_before_first_finish": 4}
+{"block": 17, "iterations": 50000, "build": "before-source", "case": "burst", "work_us": 110330.257, "started_before_first_finish": 1}
+{"block": 17, "iterations": 50000, "build": "before-source", "case": "probe", "ping_us": 27096.115, "overlap": false, "work_us": 27400.942}
+{"block": 17, "iterations": 50000, "build": "before-source", "case": "solo", "work_us": 44446.978}
+{"block": 18, "iterations": 50000, "build": "ready-source", "case": "solo", "work_us": 32507.961}
+{"block": 18, "iterations": 50000, "build": "before-source", "case": "probe", "ping_us": 27327.588, "overlap": false, "work_us": 27615.925}
+{"block": 18, "iterations": 50000, "build": "ready-source", "case": "burst", "work_us": 107579.659, "started_before_first_finish": 4}
+{"block": 18, "iterations": 50000, "build": "before-source", "case": "burst", "work_us": 105214.328, "started_before_first_finish": 1}
+{"block": 18, "iterations": 50000, "build": "ready-source", "case": "probe", "ping_us": 277.171, "overlap": true, "work_us": 27495.638}
+{"block": 18, "iterations": 50000, "build": "before-source", "case": "solo", "work_us": 26950.205}
+{"block": 19, "iterations": 50000, "build": "before-source", "case": "solo", "work_us": 27954.839}
+{"block": 19, "iterations": 50000, "build": "ready-source", "case": "probe", "ping_us": 369.441, "overlap": true, "work_us": 34935.532}
+{"block": 19, "iterations": 50000, "build": "before-source", "case": "probe", "ping_us": 26827.74, "overlap": false, "work_us": 27150.016}
+{"block": 19, "iterations": 50000, "build": "ready-source", "case": "burst", "work_us": 155514.929, "started_before_first_finish": 4}
+{"block": 19, "iterations": 50000, "build": "ready-source", "case": "solo", "work_us": 27807.621}
+{"block": 19, "iterations": 50000, "build": "before-source", "case": "burst", "work_us": 106054.783, "started_before_first_finish": 1}
+{"block": 20, "iterations": 50000, "build": "before-source", "case": "solo", "work_us": 27336.88}
+{"block": 20, "iterations": 50000, "build": "before-source", "case": "probe", "ping_us": 27606.352, "overlap": false, "work_us": 27937.993}
+{"block": 20, "iterations": 50000, "build": "before-source", "case": "burst", "work_us": 130201.916, "started_before_first_finish": 1}
+{"block": 20, "iterations": 50000, "build": "ready-source", "case": "solo", "work_us": 47639.41}
+{"block": 20, "iterations": 50000, "build": "ready-source", "case": "burst", "work_us": 118496.112, "started_before_first_finish": 4}
+{"block": 20, "iterations": 50000, "build": "ready-source", "case": "probe", "ping_us": 330.143, "overlap": true, "work_us": 27079.508}
+{"driver": "ready-vm", "active": 1, "idle": 0, "block": 0, "median_us": 148.719, "p99_us": 242.227, "rps": 6189.781549453994}
+{"driver": "before-vm", "active": 1, "idle": 0, "block": 0, "median_us": 145.71499999999997, "p99_us": 212.355, "rps": 6491.736230822751}
+{"driver": "ready-vm", "active": 1, "idle": 0, "block": 1, "median_us": 147.542, "p99_us": 222.56, "rps": 6319.257681974123}
+{"driver": "before-vm", "active": 1, "idle": 0, "block": 1, "median_us": 152.4215, "p99_us": 243.726, "rps": 5989.233215091736}
+{"driver": "ready-vm", "active": 1, "idle": 0, "block": 2, "median_us": 161.2985, "p99_us": 267.22, "rps": 5844.134421981498}
+{"driver": "before-vm", "active": 1, "idle": 0, "block": 2, "median_us": 168.72699999999998, "p99_us": 271.104, "rps": 5755.11159912437}
+{"driver": "ready-vm", "active": 1, "idle": 0, "block": 3, "median_us": 172.633, "p99_us": 333.769, "rps": 5516.891849508044}
+{"driver": "before-vm", "active": 1, "idle": 0, "block": 3, "median_us": 159.848, "p99_us": 250.325, "rps": 6098.558684652752}
+{"driver": "ready-vm", "active": 1, "idle": 0, "block": 4, "median_us": 166.7425, "p99_us": 287.067, "rps": 5643.6141738921715}
+{"driver": "before-vm", "active": 1, "idle": 0, "block": 4, "median_us": 167.311, "p99_us": 324.032, "rps": 5742.841089038332}
+{"driver": "before-vm", "active": 1, "idle": 0, "block": 5, "median_us": 164.587, "p99_us": 258.837, "rps": 5896.282619632464}
+{"driver": "ready-vm", "active": 1, "idle": 0, "block": 5, "median_us": 162.02999999999997, "p99_us": 275.518, "rps": 5856.299641945781}
+{"driver": "before-vm", "active": 1, "idle": 0, "block": 6, "median_us": 166.97199999999998, "p99_us": 310.236, "rps": 5663.475439576735}
+{"driver": "ready-vm", "active": 1, "idle": 0, "block": 6, "median_us": 161.3845, "p99_us": 260.921, "rps": 5925.982347083361}
+{"driver": "before-vm", "active": 1, "idle": 0, "block": 7, "median_us": 150.29149999999998, "p99_us": 251.93, "rps": 6089.356743594036}
+{"driver": "ready-vm", "active": 1, "idle": 0, "block": 7, "median_us": 148.9145, "p99_us": 234.622, "rps": 6257.841792643734}
+{"driver": "before-vm", "active": 1, "idle": 0, "block": 8, "median_us": 147.93200000000002, "p99_us": 224.15, "rps": 6314.276440202521}
+{"driver": "ready-vm", "active": 1, "idle": 0, "block": 8, "median_us": 148.14249999999998, "p99_us": 239.675, "rps": 6282.392078732547}
+{"driver": "ready-vm", "active": 8, "idle": 0, "block": 0, "median_us": 540.8205, "p99_us": 1078.795, "rps": 9755.043381599953}
+{"driver": "before-vm", "active": 8, "idle": 0, "block": 0, "median_us": 560.142, "p99_us": 1712.972, "rps": 9710.165793077562}
+{"driver": "ready-vm", "active": 8, "idle": 0, "block": 1, "median_us": 560.7025000000001, "p99_us": 1298.737, "rps": 9254.337322897527}
+{"driver": "before-vm", "active": 8, "idle": 0, "block": 1, "median_us": 472.878, "p99_us": 2237.861, "rps": 9388.221256320016}
+{"driver": "ready-vm", "active": 8, "idle": 0, "block": 2, "median_us": 663.0255, "p99_us": 1378.136, "rps": 7645.46023274614}
+{"driver": "before-vm", "active": 8, "idle": 0, "block": 2, "median_us": 397.73249999999996, "p99_us": 1863.757, "rps": 9058.459766698654}
+{"driver": "ready-vm", "active": 8, "idle": 0, "block": 3, "median_us": 396.9785, "p99_us": 1198.004, "rps": 9669.461855593992}
+{"driver": "before-vm", "active": 8, "idle": 0, "block": 3, "median_us": 400.2875, "p99_us": 2094.799, "rps": 9158.323929465309}
+{"driver": "ready-vm", "active": 8, "idle": 0, "block": 4, "median_us": 427.025, "p99_us": 9028.762, "rps": 8112.794562543468}
+{"driver": "before-vm", "active": 8, "idle": 0, "block": 4, "median_us": 506.10749999999996, "p99_us": 7428.534, "rps": 8343.985241356875}
+{"driver": "before-vm", "active": 8, "idle": 0, "block": 5, "median_us": 503.0475, "p99_us": 1382.921, "rps": 8228.641696205292}
+{"driver": "ready-vm", "active": 8, "idle": 0, "block": 5, "median_us": 552.2055, "p99_us": 10106.12, "rps": 7935.646141590637}
+{"driver": "before-vm", "active": 8, "idle": 0, "block": 6, "median_us": 477.621, "p99_us": 1171.738, "rps": 9554.418695751696}
+{"driver": "ready-vm", "active": 8, "idle": 0, "block": 6, "median_us": 475.839, "p99_us": 2386.558, "rps": 9522.330690141118}
+{"driver": "before-vm", "active": 8, "idle": 0, "block": 7, "median_us": 471.68399999999997, "p99_us": 1211.423, "rps": 9567.697463159651}
+{"driver": "ready-vm", "active": 8, "idle": 0, "block": 7, "median_us": 442.478, "p99_us": 941.649, "rps": 9933.625336327013}
+{"driver": "before-vm", "active": 8, "idle": 0, "block": 8, "median_us": 436.661, "p99_us": 861.354, "rps": 10028.406464813443}
+{"driver": "ready-vm", "active": 8, "idle": 0, "block": 8, "median_us": 435.1585, "p99_us": 1013.816, "rps": 9929.33408671445}

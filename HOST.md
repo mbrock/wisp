@@ -1,6 +1,6 @@
 # A native host for a live Wisp image
 
-**`wisp serve` runs a Wisp application on Zig HTTP without JavaScript.** One evaluator owns the image. While a handler waits for a file or timer, other requests can use that image. The native and Deno/Wasm servers share the [router](core/lisp/routes.wisp) and [14 playground routes](web/static.wisp). Deno still uses its own promise adapter and hosts the development socket.
+**`wisp serve` runs a Wisp application on Zig HTTP without JavaScript.** One evaluator shares the image among requests, even when a handler is busy computing. The native and Deno/Wasm servers share the [router](core/lisp/routes.wisp) and [14 playground routes](web/static.wisp). Deno still uses its own promise adapter and hosts the development socket.
 
 Run `make dev-native` for the playground on loopback port 8767. For a standalone server use `wisp serve PORT APP.wisp [[NAME=]FILE ...]` with the [README example](README.org#native-http). Zero selects a free port. Each file is a read-only regular file opened at startup. The name defaults to the exact argument. Restart after replacing a file by rename. No directory grants, eval endpoint, WebSockets, streaming, Git commands or TLS. See the [real HTTP comparison](benchmarks/cross-language/embedded/README.md) for costs, including file access and socket I/O.
 
@@ -23,14 +23,58 @@ Zig 0.17.1's `std.Io.Evented` still lacks a working TCP listener: both Linux `Io
 | Runaway turn | The evaluator checks the deadline at each source step and bytecode call. It abandons an expired turn with a 504, or a turn holding more than 256 MiB of live heap with a 500. Shutdown abandons the current turn too. Lisp cannot catch any of these. Earlier changes to globals remain. |
 | Output | `print` and `write` go to stderr. `print` stays quiet while the application loads. |
 
-Use trusted applications and local files. Service heaps gate ambient file and stdio primitives except writes to stderr, including indirect calls, but are not a security sandbox. A CPU loop can block other requests until its deadline. One long primitive, such as printing a cyclic list, runs without checks and can still hang the owner. A stuck filesystem call can hold a worker and delay shutdown. The heap limit applies at collections, so memory can briefly exceed it. Copying survivors needs more space again.
+Use trusted applications and local files. Service heaps gate ambient file and stdio primitives except writes to stderr, including indirect calls, but are not a security sandbox. One long primitive, such as printing a cyclic list, runs without checks and can still hang the owner. A stuck filesystem call can hold a worker and delay shutdown. The heap limit applies at collections, so memory can briefly exceed it. Copying survivors needs more space again.
 
 ```sh
 zig build --build-file core/build.zig native test-host -Dbytecode -Doptimize=fast
 python3 core/http-test.py
 ```
 
-Omit `-Dbytecode` for source. [Scheduler tests](core/host-test.zig) interleave requests, edit a live route, collect, reject stale completions, abandon runaway turns and check request roots. The [socket test](core/http-test.py) starts and terminates its own child on a free port. It exercises fragmented chunks, `100 Continue`, ordered pipelines, half-close, file identity, 64 partial uploads alongside stalled readers, upload and scheduler saturation, timeout recovery, error logs, shutdown during a CPU loop and restart on the same port.
+Omit `-Dbytecode` for source. [Scheduler tests](core/host-test.zig) interleave requests, edit a live route, collect, reject stale completions, abandon runaway turns and check request roots. The [socket test](core/http-test.py) starts and terminates its own child on a free port. It exercises fragmented chunks, `100 Continue`, ordered pipelines, half-close, file identity, 64 partial uploads alongside stalled readers, upload and scheduler saturation, timeout recovery, error logs, a file response and shutdown during an infinite Lisp loop, and restart on the same port.
+
+## A cheap request can overtake a CPU loop
+
+When another admission or completion is ready, the owner allows 2,048 more [source steps](core/step.zig) or [bytecode call boundaries](core/bytecode.zig) in the current slice. It then puts the computation at the back of the same FIFO. All bytecode loops go through calls. With no competing work, the evaluator checks for arrivals and deadlines but never parks just because a slice elapsed. Sleeping requests and idle sockets do not count as competition.
+
+The VM restores the callers and the selected callee just before its body, after binding arguments and counting the call. The owner roots that ordinary Wisp `run` under a fresh ticket, keeping the original request deadline. A collection or cache eviction between turns is safe. A scheduler stop never enters Lisp as an effect or consumes the debugger's finite step budget.
+
+**Shared writes can now become visible between Lisp steps, even without an explicit wait.** Avoid relying on an entire handler or a read-modify-write sequence being atomic. Only one handler runs at a time. The slice limits work at safe points, not elapsed time: a long native primitive or a collection can delay everyone.
+
+| Median over 21 blocks, Linux | Before | Fair turns |
+| --- | ---: | ---: |
+| Ping during 3 million bytecode iterations | 83.41 ms | 0.237 ms |
+| Bytecode loop alone | 83.32 ms | 86.62 ms |
+| Four bytecode loops, time until all finish | 337.61 ms | 346.84 ms |
+| Ping during 50,000 source iterations | 27.61 ms | 0.293 ms |
+| Source loop alone | 27.57 ms | 28.12 ms |
+| Four source loops, time until all finish | 112.31 ms | 113.79 ms |
+
+The [probe](benchmarks/cross-language/embedded/fairness.py) waits for a marker from inside the route, then sends a ping on a separate warm connection. The ping saw the loop's busy flag in 21/21 trials per evaluator, up from 0/21. In every burst, all four loops started before the first finished, up from one. Each response checked the computed answer and its own request path. Iteration counts differ, so compare across columns within each row.
+
+The [raw samples](benchmarks/cross-language/embedded/fairness.jsonl) also include a bytecode playground control: one-client `GET /` median went from 160 to 161 µs and eight-client throughput from 9,388 to 9,522 requests/s. Those are medians of nine 600-request blocks, too close to call a throughput win. Both comparisons used Zig 0.17.1, the same boot image and separate CPUs for Python and the server. Each CPU-loop trial started a fresh server; each block shuffled the two builds and three cases.
+
+```sh
+d=$(mktemp -d)
+git archive a532357 core | tar -x -C "$d"
+zig build --build-file core/build.zig boot-image -Doptimize=fast
+cp core/boot.core "$d/core/"
+b=benchmarks/cross-language/embedded
+for mode in source vm; do
+  flags="-Doptimize=fast -Dreuse-boot"; count=50000
+  if [ "$mode" = vm ]; then flags="$flags -Dbytecode"; count=3000000; fi
+  zig build --build-file "$d/core/build.zig" native $flags -p "$d/before"
+  zig build --build-file core/build.zig native $flags -p "$d/ready"
+  cp "$d/before/bin/wisp" "$d/before-$mode"
+  cp "$d/ready/bin/wisp" "$d/ready-$mode"
+  taskset -c 2 python3 "$b/fairness.py" 4 "$d/before-$mode" "$d/ready-$mode"
+done
+PYTHONPATH="$b" taskset -c 2 python3 -B - "$d" <<'PY'
+from connections import compare
+import sys
+for active in (1, 8):
+    compare({n: sys.argv[1] + '/' + n for n in ('before-vm', 'ready-vm')}, '4', active, 0)
+PY
+```
 
 ## The event loop buys capacity at a small latency cost
 
@@ -60,7 +104,7 @@ done
 
 ## Design and remaining work
 
-The following describes the longer-term contract. A shared scheduler for Deno, independent cancellation of in-flight reads, revocable subgrants, service tape restoration and preemptible turns remain design goals. The native implementation uses one event per turn and can close a connection while a worker still holds its request slot.
+The following describes the longer-term contract. A shared scheduler for Deno, independent cancellation of in-flight reads, revocable subgrants and service tape restoration remain design goals. The native implementation uses one event per turn and can close a connection while a worker still holds its request slot.
 
 ## A request can go to sleep in the middle of an ordinary function
 
@@ -126,7 +170,7 @@ The portable Deno adapter uses the same owner discipline. Promise fulfillment an
 
 **A request scope initially has one task and one outstanding wait.** Different requests overlap. Later add scoped child tasks, join and race as scheduler effects, with explicit grant subsets, shared budgets and no inherited reply right. A parent cancels and joins unfinished children before normal completion. Parallel CPU work uses separate images and copied messages, with explicit state ownership. Replicating the image per core would silently split live routes and globals today.
 
-**Fairness needs a VM change.** Start the experiment with trusted cooperative code. An infinite computation can stall the owner until its deadline abandons it. [Finite evaluation](core/step.zig) disables bytecode and reports `EXHAUSTED`; that is not a yield. Before promising bounded turns, add a separate scheduler stop at source step boundaries and [bytecode](core/bytecode.zig) safe points with complete reconstruction recipes. Cover recursive calls and back edges. Publish a resumable run, release compiled storage and requeue without repeating effects. Bound or split long jets. Keep the debugger's exact step semantics. Measure the longest gap between polls, including GC, before setting a latency target.
+Before setting a latency target, measure the longest gap between safe points, including GC, and bound or split long native operations.
 
 ## One portable HTTP application, two transports
 

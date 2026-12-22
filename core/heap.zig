@@ -378,10 +378,25 @@ pub const Heap = struct {
         clock: std.atomic.Value(i64) = .init(0),
         deadline: i64 = std.math.maxInt(i64),
 
+        // The owner alone spends the slice. Other threads only announce work.
+        queued: std.atomic.Value(usize) = .init(0),
+        remaining: usize = quantum,
+
+        pub const quantum = 2048;
+
         pub inline fn check(service: *const Service) error{Interrupted}!void {
             // Wasm has no services, and its baseline has no 64-bit atomics.
             if (comptime @import("builtin").cpu.arch.isWasm()) return;
             if (service.clock.load(.monotonic) >= service.deadline) return error.Interrupted;
+        }
+
+        pub inline fn shouldYield(service: *Service) bool {
+            if (service.queued.load(.monotonic) == 0) return false;
+            // Leave the counter at zero through a bytecode exit so the
+            // source loop yields before it runs the selected callee.
+            if (service.remaining == 0) return true;
+            service.remaining -= 1;
+            return false;
         }
     };
 

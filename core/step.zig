@@ -1050,7 +1050,12 @@ fn evaluateLoop(heap: *Heap, run: *Run, limit: u32, breakpoint: u32, allow_bytec
     var i: u32 = 0;
     while (true) {
         if (limit > 0 and i >= limit) break;
-        if (heap.service) |service| try service.check();
+        if (heap.service) |service| {
+            try service.check();
+            // Only unbounded evaluation may yield. Compiled callers have
+            // already published their source frames at this point.
+            if (allow_bytecode and service.shouldYield()) return error.Yielded;
+        }
 
         if ((heap.please_tidy and !heap.inhibit_gc) or (limit == 0 and heap.needsCollection())) {
             try step.collect(null);

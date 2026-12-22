@@ -114,7 +114,7 @@ const Connection = struct {
         c.storage = .{ .arena = .init(d.gpa) };
         c.task = t;
         c.state = .running;
-        d.inbox.putOneUncancelable(d.io, t) catch unreachable;
+        d.enqueue(t);
     }
 
     fn read(c: *Connection, d: *Driver, time: i64) void {
@@ -213,6 +213,7 @@ const Driver = struct {
     gpa: Allocator,
     files: []const Io.File,
     clock: *std.atomic.Value(i64),
+    queued: *std.atomic.Value(usize),
     tasks: []Task,
     free: std.StaticBitSet(Host.capacity) = .full,
     uploads: usize = 0,
@@ -222,13 +223,19 @@ const Driver = struct {
     done: Io.Queue(*Task),
     pipe: [2]posix.fd_t,
 
+    fn enqueue(d: *Driver, t: *Task) void {
+        _ = d.queued.fetchAdd(1, .monotonic);
+        d.inbox.putOneUncancelable(d.io, t) catch unreachable;
+    }
+
     fn complete(d: *Driver, t: *Task, outcome: Host.Outcome) void {
         t.event = .{ .complete = .{ .ticket = t.command.wait.ticket, .outcome = outcome } };
-        d.inbox.putOneUncancelable(d.io, t) catch unreachable;
+        d.enqueue(t);
     }
 
     fn evaluate(d: *Driver, host: *Host) void {
         while (d.inbox.getOneUncancelable(d.io)) |t| {
+            _ = d.queued.fetchSub(1, .monotonic);
             t.command = d.turn(host, t);
             if (t.consumed) |event| {
                 t.consumed = null;
@@ -236,6 +243,11 @@ const Driver = struct {
             }
             switch (t.command) {
                 .wait => |wait| switch (wait.op) {
+                    .yield => {
+                        // Rejoin the same FIFO as admissions and I/O completions.
+                        d.complete(t, .ready);
+                        continue;
+                    },
                     .read => {
                         d.reads.putOneUncancelable(d.io, t) catch unreachable;
                         continue;
@@ -488,6 +500,7 @@ pub fn serve(gpa: Allocator, io: Io, port: u16, app: []const u8, assets: []const
         .gpa = gpa,
         .files = files,
         .clock = &host.service.clock,
+        .queued = &host.service.queued,
         .tasks = tasks,
         .inbox = .init(&inbox),
         .reads = .init(&reads),

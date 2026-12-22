@@ -40,12 +40,12 @@ pub const Response = struct {
 
 pub const Ticket = struct { epoch: u64, slot: usize, generation: u64 };
 pub const Failure = enum { denied, invalid, io, too_large };
-pub const Outcome = union(enum) { bytes: []const u8, elapsed, failed: Failure, disconnect };
+pub const Outcome = union(enum) { bytes: []const u8, elapsed, failed: Failure, ready, disconnect };
 pub const Event = union(enum) {
     admit: struct { slot: usize, request: Request },
     complete: struct { ticket: Ticket, outcome: Outcome },
 };
-pub const Operation = union(enum) { read: usize, wake_at: i64, reject: Failure };
+pub const Operation = union(enum) { read: usize, wake_at: i64, reject: Failure, yield };
 pub const Command = union(enum) {
     wait: struct { ticket: Ticket, op: Operation },
     reply: Response,
@@ -112,14 +112,14 @@ fn requestWord(h: *W.Heap, req: Request) !u32 {
     return h.newv32(&.{ try h.newv08(req.method), try h.newv08(req.path), try h.newv08(req.query), headers, try h.newv08(req.body) });
 }
 
-fn invoke(h: *W.Heap, fun: u32, args: []const u32) !u32 {
+fn invoke(h: *W.Heap, fun: u32, args: []const u32) !Step.Run {
     if (W.tagOf(fun) != .fun) return error.BadHandler;
     var run = Step.initRun(nil);
     var buf: [4096]u8 = undefined;
     var tmp = std.heap.BufferFirstAllocator.init(&buf, h.orb);
     var step = Step{ .heap = h, .run = &run, .tmp = tmp.allocator(), .allow_bytecode = true };
     try step.call(fun, try W.list(h, args), false);
-    return Step.evaluate(h, &run, 0);
+    return run;
 }
 
 fn operation(self: *Host, word: u32, token: u32, now: i64) !Operation {
@@ -139,9 +139,10 @@ fn operation(self: *Host, word: u32, token: u32, now: i64) !Operation {
     return .{ .reject = .denied };
 }
 
-fn deliver(h: *W.Heap, pair: [2]u32, outcome: Outcome) !u32 {
+fn deliver(h: *W.Heap, pair: [2]u32, outcome: Outcome) !Step.Run {
     switch (outcome) {
         .disconnect => unreachable,
+        .ready => return h.row(.run, pair[0]),
         .elapsed => return invoke(h, pair[0], &.{nil}),
         .bytes => |bytes| return invoke(h, pair[0], &.{try h.newv08(bytes)}),
         .failed => |reason| {
@@ -175,6 +176,7 @@ pub fn turn(self: *Host, arena: Allocator, now: i64, event: Event) !Command {
         .complete => |c| {
             if (c.ticket.epoch != self.epoch or c.ticket.generation != slot.generation) return .drop;
             const op = slot.pending orelse return .drop;
+            if (c.outcome != .disconnect and (op == .yield) != (c.outcome == .ready)) return .drop;
             if (c.outcome == .elapsed and (op != .wake_at or now < @min(op.wake_at, slot.deadline))) return .drop;
             if (c.outcome == .bytes and op != .read) return .drop;
             slot.pending = null;
@@ -185,6 +187,7 @@ pub fn turn(self: *Host, arena: Allocator, now: i64, event: Event) !Command {
     };
     if (event == .complete and event.complete.outcome == .disconnect) return .drop;
     if (now >= slot.deadline) return .{ .reply = .{ .status = .gateway_timeout } };
+    self.service.remaining = W.Heap.Service.quantum;
     self.service.deadline = slot.deadline;
     defer self.service.deadline = std.math.maxInt(i64);
     const outcome = switch (event) {
@@ -199,16 +202,12 @@ pub fn turn(self: *Host, arena: Allocator, now: i64, event: Event) !Command {
             break :blk deliver(h, pair, c.outcome);
         },
     };
-    const result = outcome catch |err| {
-        if (err != error.Interrupted and err != error.HeapLimit) return err;
-        // The abandoned computation may have filled the heap.
-        try Tidy.gc(h, &.{});
-        var reply = Response.failed(@errorName(err));
-        if (err == error.Interrupted) {
-            reply.status = .gateway_timeout;
-            reply.body = "";
-        }
-        return .{ .reply = reply };
+    var run = outcome catch |err| return self.abandon(err);
+    const result = Step.evaluate(h, &run, 0) catch |err| switch (err) {
+        // Save only heap words. Other turns may collect, edit live code or
+        // reuse every slot in the bytecode cache before this one resumes.
+        error.Yielded => return self.park(i, .yield, .{ try h.new(.run, run), nil }),
+        else => return self.abandon(err),
     };
     if (W.tagOf(result) != .v32) return error.BadResult;
     const v = try h.v32view(result);
@@ -219,10 +218,27 @@ pub fn turn(self: *Host, arena: Allocator, now: i64, event: Event) !Command {
     if (v.len != 4 or v[0] != self.root(.WAIT) or W.tagOf(v[2]) != .fun or W.tagOf(v[3]) != .fun)
         return error.BadResult;
     const op = try self.operation(v[1], values[0], now);
+    return self.park(i, op, v[2..4].*);
+}
+
+fn park(self: *Host, i: usize, op: Operation, state: [2]u32) !Command {
+    const slot = &self.slots[i];
     slot.generation = try std.math.add(u64, slot.generation, 1);
-    values[1..3].* = v[2..4].*;
+    self.saved(i)[1..3].* = state;
     slot.pending = op;
     return .{ .wait = .{ .op = op, .ticket = .{ .epoch = self.epoch, .slot = i, .generation = slot.generation } } };
+}
+
+fn abandon(self: *Host, err: anyerror) !Command {
+    if (err != error.Interrupted and err != error.HeapLimit) return err;
+    // The abandoned computation may have filled the heap.
+    try Tidy.gc(&self.heap, &.{});
+    var reply = Response.failed(@errorName(err));
+    if (err == error.Interrupted) {
+        reply.status = .gateway_timeout;
+        reply.body = "";
+    }
+    return .{ .reply = reply };
 }
 
 pub fn validHeader(header: Header) bool {

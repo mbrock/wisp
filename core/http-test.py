@@ -33,7 +33,9 @@ APP = '''
 (defroute ("POST" "empty") (set-response-status! 204))
 (defroute ("GET" "bad") (add-header! "Content-Length" "100"))
 (defun spin () (spin))
-(defroute ("GET" "spin") (spin))
+(defvar *spinning* nil)
+(defroute ("GET" "spin") (set! *spinning* t) (spin))
+(defroute ("GET" "progress") (set-response-body! (if *spinning* "running" "idle")))
 (defroute ("GET" "print") (print (list "printed" 1)) (set-response-body! "ok"))
 (defroute ("GET" "broken") (no-such-function "a\nb"))
 '''
@@ -181,7 +183,18 @@ def check(addr, data, stack):
     clients[2].request('GET', '/state')
     receive(clients[2], 200, b'idle')
     clients[3].request('GET', '/spin')
-    time.sleep(.1)
+    # Require both an admission and a file completion before the runaway's
+    # five-second deadline. The flag proves it already entered Lisp.
+    fast.sock.settimeout(2)
+    for _ in range(100):
+        fast.request('GET', '/progress')
+        if fast.getresponse().read() == b'running':
+            break
+    else:
+        raise AssertionError('CPU-bound route never started')
+    fast.request('GET', '/file')
+    receive(fast, 200, data)
+    assert not select([clients[3].sock], [], [], .05)[0]
 
 
 with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:

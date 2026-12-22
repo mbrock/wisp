@@ -126,3 +126,68 @@ test "host: a runaway request fails alone and Lisp cannot catch it" {
     try t.expect(host.heap.bytesize() < host.service.max_bytes / 2);
     try t.expectEqualStrings("ok", (try host.turn(a, 0, start(0, "/ok"))).reply.body);
 }
+
+test "host: yield between effects, move the run, and resume each call exactly once" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var host: Host = undefined;
+    try host.init(t.allocator, t.io, 5, &.{"file"},
+        \\(defun count-down (n acc) (if (< n 1) acc (count-down (- n 1) (+ acc 1))))
+        \\(defun mark () 17)
+        \\(defun compute () (+ (mark) (count-down 9000 0)))
+        \\(defroute ("GET" "work")
+        \\  (let ((prefix (asset-bytes *assets* "file")))
+        \\    (let ((result (compute)))
+        \\      (sleep-ms 3)
+        \\      (when (and (eq? result 9017) (eq? (function-call-count #'mark) 1)
+        \\                 (eq? (function-call-count #'count-down) 9001))
+        \\        (set-response-body! (string-append prefix (request-path)))))))
+        \\(defroute ("GET" "ping") (set-response-body! (request-path)))
+    );
+    defer host.heap.deinit();
+    const read = (try host.turn(a, 0, start(0, "/work"))).wait;
+    try t.expect(read.op == .read);
+    try t.expect((try host.turn(a, 1, finish(read.ticket, .ready))) == .drop);
+    host.service.queued.store(1, .monotonic);
+    var wait = (try host.turn(a, 1, finish(read.ticket, .{ .bytes = "file:" }))).wait;
+    try t.expect(wait.op == .yield);
+    try t.expect((try host.turn(a, 1, finish(wait.ticket, .elapsed))) == .drop);
+    try t.expectError(error.Busy, host.turn(a, 1, start(0, "/ping")));
+    try Tidy.gc(&host.heap, &.{});
+    host.heap.gc_budget = 0;
+    try t.expectEqualStrings("/ping", (try host.turn(a, 2, start(1, "/ping"))).reply.body);
+    const first = wait.ticket;
+    wait = (try host.turn(a, 3, finish(first, .ready))).wait;
+    try t.expect(wait.op == .yield);
+    try t.expect((try host.turn(a, 3, finish(first, .ready))) == .drop);
+    // With no competition, even a long computation runs to its next effect.
+    host.service.queued.store(0, .monotonic);
+    wait = (try host.turn(a, 4, finish(wait.ticket, .ready))).wait;
+    try t.expectEqual(7, wait.op.wake_at);
+    const reply = (try host.turn(a, 7, finish(wait.ticket, .elapsed))).reply;
+    try t.expectEqualStrings("file:/work", reply.body);
+}
+
+test "host: a yielded turn retains its deadline and can be cancelled before slot reuse" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var host: Host = undefined;
+    try host.init(t.allocator, t.io, 6, &.{},
+        \\(defun spin () (spin))
+        \\(defroute ("GET" "spin") (try (spin) (catch (e k) (set-response-body! "caught"))))
+        \\(defroute ("GET" "ok") (set-response-body! "ok"))
+    );
+    defer host.heap.deinit();
+    host.service.queued.store(1, .monotonic);
+    const first = (try host.turn(a, 0, start(0, "/spin"))).wait;
+    try t.expect(first.op == .yield);
+    try t.expect((try host.turn(a, 1, finish(first.ticket, .disconnect))) == .drop);
+    const second = (try host.turn(a, 2, start(0, "/spin"))).wait;
+    try t.expect((try host.turn(a, 3, finish(first.ticket, .ready))) == .drop);
+    const third = (try host.turn(a, 99, finish(second.ticket, .ready))).wait;
+    try t.expectEqual(.gateway_timeout, (try host.turn(a, 100, finish(third.ticket, .ready))).reply.status);
+    for (host.roots[host.roots.len - 3 * Host.capacity ..]) |word| try t.expectEqual(W.nil, word);
+    try t.expectEqualStrings("ok", (try host.turn(a, 0, start(0, "/ok"))).reply.body);
+}
