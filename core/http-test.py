@@ -1,7 +1,8 @@
 """Exercise `wisp serve` over real loopback sockets, with no Deno dependencies."""
 from contextlib import ExitStack
-from http.client import HTTPConnection, HTTPResponse
+from http.client import HTTPConnection, HTTPResponse, parse_headers
 from pathlib import Path
+from select import select
 import socket
 import subprocess
 import sys
@@ -26,6 +27,7 @@ APP = '''
   (set-response-body! (request-body)))
 (defroute ("HEAD" "file") (serve-file "asset" "application/octet-stream"))
 (defroute ("GET" "file") (serve-file "asset" "application/octet-stream"))
+(defroute ("GET" "large") (serve-file "large" "application/octet-stream"))
 (defroute ("GET" "denied") (serve-file "other" "text/plain"))
 (defroute ("GET" "empty") (set-response-status! 204))
 (defroute ("POST" "empty") (set-response-status! 204))
@@ -97,6 +99,7 @@ def check(addr, data, stack):
 
     for headers, status in [(b'Content-Length: 1048577', 413), (b'Expect: unknown', 417),
                             (b'Host: duplicate', 400), (b'X: 1\r\n' * 64, 431),
+                            (b'Transfer-Encoding: chunked\r\n\r\n1\r\nx!\r\n0', 400),
                             (b'Transfer-Encoding: chunked\r\nContent-Length: 1', 400)]:
         with socket.create_connection(addr, timeout=3) as s:
             s.sendall(b'POST /echo/x HTTP/1.1\r\nHost: test\r\n' + headers + b'\r\n\r\n')
@@ -105,23 +108,75 @@ def check(addr, data, stack):
             assert res.status == status and res.will_close, (headers, res.status)
             res.close()
 
-    late = client()
-    late.request('GET', '/late')
-    receive(late, 504, b'')
-    # Count idle keep-alives too. Each worker can still service its own file I/O.
-    clients = [client() for _ in range(32)]
+    # Split the head, chunk size, data and CRLF. Keep one buffered reader for
+    # all three replies: the last request must not overtake the sleeping one.
+    with socket.create_connection(addr, timeout=3) as s, s.makefile('rb') as f:
+        s.sendall(b'POST /echo/x HTTP/1.1\r\nHost: test\r\nExpect: 100-continue\r\n')
+        s.sendall(b'Transfer-Encoding: chunked\r\n\r\n')
+        assert f.readline() == b'HTTP/1.1 100 Continue\r\n' and f.readline() == b'\r\n'
+        for part in (b'0', b'3;x=y\r', b'\nx\0', b'y\r', b'\n0\r\nX-End: ok\r\n'):
+            s.sendall(part)
+            time.sleep(.005)
+        s.sendall(b'\r\nGET /slow/b HTTP/1.1\r\nHost: test\r\n\r\nGET /state HTTP/1.1\r\nHost: test\r\n\r\n')
+        s.shutdown(socket.SHUT_WR)
+        for expected in (b'x\0y', b'/slow/b:b', b'idle'):
+            assert f.readline() == b'HTTP/1.1 200 OK\r\n'
+            assert f.read(int(parse_headers(f)['Content-Length'])) == expected
+        assert f.read() == b''
+
+    # Each chunked request reserves 1 MiB before the 100 response. At the
+    # byte limit reject the next upload without asking it to send its body.
+    with ExitStack() as uploads:
+        for i in range(33):
+            s = uploads.enter_context(socket.create_connection(addr, timeout=3))
+            s.sendall(b'POST /echo/x HTTP/1.1\r\nHost: test\r\nExpect: 100-continue\r\n'
+                      b'Transfer-Encoding: chunked\r\n\r\n')
+            f = uploads.enter_context(s.makefile('rb'))
+            assert f.readline().split()[1] == (b'100' if i < 32 else b'503')
+            parse_headers(f)
+        fast.request('GET', '/state')
+        receive(fast, 200, b'idle')
+
+    # Slow uploads and readers must not occupy evaluator or file workers.
+    clients = [client() for _ in range(64)]
     for conn in clients:
         conn.request('GET', '/state')
         receive(conn, 200, b'idle')
+        conn.request('POST', '/echo/x', b'x', {'Content-Length': '2'})
+    with ExitStack() as readers:
+        for _ in range(6):
+            s = readers.enter_context(socket.socket())
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+            s.settimeout(3)
+            s.connect(addr)
+            s.sendall(b'GET /large HTTP/1.1\r\nHost: test\r\n\r\n')
+            assert s.recv(12, socket.MSG_WAITALL) == b'HTTP/1.1 200'
+        fast.request('GET', '/file')
+        receive(fast, 200, data)
+    for conn in clients:
+        conn.send(b'y')
+        receive(conn, 200, b'xy')
     for conn in clients:
         conn.request('GET', '/file')
     for conn in clients:
         receive(conn, 200, data)
-    with socket.create_connection(addr, timeout=3) as excess:
-        assert excess.recv(1) == b''
+
+    # Any one of these can lose the race for the 128th scheduler slot.
+    parked = clients + [client() for _ in range(65)]
+    for conn in parked:
+        conn.request('GET', '/late')
+    ready, _, _ = select([c.sock for c in parked], [], [], 3)
+    assert len(ready) == 1
+    excess = next(c for c in parked if c.sock is ready[0])
+    receive(excess, 503, b'')
+    for conn in parked:
+        if conn is not excess:
+            receive(conn, 504, b'')
+    fast.request('GET', '/state')
+    receive(fast, 200, b'idle')
     # Leave a partial upload, a pending timer, a runaway turn and idle readers
     # live at shutdown.
-    clients[0].send(b'POST /echo/x HTTP/1.1\r\nHost: test\r\nContent-Length: 99\r\n\r\nx')
+    clients[0].request('POST', '/echo/x', b'x', {'Content-Length': '99'})
     clients[1].request('GET', '/late')
     clients[2].request('GET', '/state')
     receive(clients[2], 200, b'idle')
@@ -135,9 +190,12 @@ with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
     asset = Path(tmp) / 'data'
     data = bytes(range(256)) * 257
     asset.write_bytes(data)
+    large = Path(tmp) / 'large'
+    large.write_bytes(bytes(4 * 1024 * 1024))
     exe = sys.argv[1] if len(sys.argv) > 1 else Path(__file__).parent / 'zig-out/bin/wisp'
     def serve(port):
-        return subprocess.Popen([exe, 'serve', port, app, f'asset={asset}'], stderr=subprocess.PIPE, text=True)
+        return subprocess.Popen([exe, 'serve', port, app, f'asset={asset}', f'large={large}'],
+                                stderr=subprocess.PIPE, text=True)
 
     server = serve('0')
     log = []
@@ -169,7 +227,7 @@ with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
     # must succeed, but never alongside a live server.
     with serve(port) as again:
         try:
-            assert 'listening' in again.stderr.readline()
+            assert any('listening' in line for line in again.stderr)
             with serve(port) as second:
                 assert 'AddressInUse' in second.communicate(timeout=4)[1]
         finally:

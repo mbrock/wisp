@@ -9,7 +9,8 @@ const Allocator = std.mem.Allocator;
 const Header = std.http.Header;
 const nil = W.nil;
 
-pub const capacity = 32;
+// Only admitted computations use these slots, including parked effects.
+pub const capacity = 128;
 pub const max_headers = 64;
 pub const max_head = 16 * 1024;
 pub const max_body = 1024 * 1024;

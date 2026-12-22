@@ -6,31 +6,61 @@ Run `make dev-native` for the playground on loopback port 8767. For a standalone
 
 ## What runs today
 
-The [scheduler](core/host.zig) takes a monotonic timestamp and one admission or completion per turn. It returns `wait`, `reply` or `drop`. The [Wisp adapter](core/lisp/host.wisp) captures the request bindings and both continuations inside the host prompt. A wait gets a private ticket and traced roots. The owner validates the operation and consumes that ticket once, even when Lisp can replay its own control state. `(:host-error :denied)` and other operation failures go back through `raise`. An unhandled error becomes a 500, and stderr gets the method, path and condition. Reply bytes belong to the worker before the next turn starts.
+The [scheduler](core/host.zig) takes a monotonic timestamp and one admission or completion per turn. It returns `wait`, `reply` or `drop`. The [Wisp adapter](core/lisp/host.wisp) captures the request bindings and both continuations inside the host prompt. A wait gets a private ticket and traced roots. The owner validates the operation and consumes that ticket once, even when Lisp can replay its own control state. `(:host-error :denied)` and other operation failures go back through `raise`. An unhandled error becomes a 500, and stderr gets the method, path and condition. The owner copies reply bytes out of the heap before the next turn starts.
 
-The [driver](core/http.zig) runs one owner and 32 connection workers. Each worker performs its own positional reads and timer waits. This avoids a second pool that could starve behind 32 waiting connections. Each worker has at most one queued event. Idle keep-alives occupy workers too. Excess connections close before admission. The supervisor interrupts sockets and joins workers before stopping the owner on SIGINT or SIGTERM.
+The [driver](core/http.zig) runs one nonblocking socket loop, one heap owner and four workers for positional file reads. The loop handles timers, [incremental HTTP framing](core/http-wire.zig) and partial writes. One request runs per connection. The loop preserves pipelined bytes until the previous reply finishes. File workers keep their buffers until the owner acknowledges consumption. SIGINT and SIGTERM close sockets, cancel tasks, drain completions and join the workers and owner before freeing the heap.
+
+Zig 0.17.1's `std.Io.Evented` still lacks a working TCP listener: both Linux `Io.Uring` and macOS `Io.Dispatch` mark listen and accept unavailable. The [readiness layer](core/http-poll.zig) uses `epoll` on Linux and `poll` on macOS or when Linux denies `epoll_create1`. Zig's `std.Io` still provides queues, workers, clocks and file operations.
 
 | Boundary | Native behavior |
 | --- | --- |
+| Capacity | Up to 1,024 connections, subject to the OS descriptor limit. Additional connections close. Up to 128 admitted requests, including parked timers and reads. Idle sockets, uploads and queued writes use no evaluator slots. Excess requests get 503. |
+| Buffers | 32 MiB total upload reservations, charging the full 1 MiB for each chunked request. 128 MiB of queued response bodies, plus one snapshot under construction. Over budget returns 503. A disconnected task keeps its storage until it retires. |
 | Request | Origin-form target, literal escaped path and raw query without `?`. No URL dot normalization. At most 16 KiB of head and 64 fields. `request-header` returns the first matching value, ignoring name case. |
 | Body | Up to 1 MiB decoded from Content-Length or chunked framing on POST, PUT or PATCH. Both `request-text` and `request-body` return raw bytes. No charset conversion or decompression. |
 | Reply | At most 8 MiB, 64 fields and 16 KiB of application headers. Transport controls framing. HEAD suppresses bytes. 204, 205 and 304 require empty bodies. |
-| Time | 10 seconds to receive a head. 5 seconds from head receipt to reply decision, including upload. The supervisor interrupts stuck sockets one second later, polling every 50 ms. A timer can observe a hangup; a normal half-close can still receive a reply. A file read can finish before a disconnect becomes visible. |
+| Time | 10 seconds to receive a head. 5 seconds from head receipt to reply decision, including upload. The loop wakes for timers and deadlines, at least every 50 ms, and allows one extra second beyond the request deadline to finish writing. A normal half-close can still receive a reply. A file read can finish before a disconnect becomes visible. |
 | Runaway turn | The evaluator checks the deadline at each source step and bytecode call. It abandons an expired turn with a 504, or a turn holding more than 256 MiB of live heap with a 500. Shutdown abandons the current turn too. Lisp cannot catch any of these. Earlier changes to globals remain. |
 | Output | `print` and `write` go to stderr. `print` stays quiet while the application loads. |
 
 Use trusted applications and local files. Service heaps gate ambient file and stdio primitives except writes to stderr, including indirect calls, but are not a security sandbox. A CPU loop can block other requests until its deadline. One long primitive, such as printing a cyclic list, runs without checks and can still hang the owner. A stuck filesystem call can hold a worker and delay shutdown. The heap limit applies at collections, so memory can briefly exceed it. Copying survivors needs more space again.
 
 ```sh
-zig build --build-file core/build.zig native test-host -Dbytecode -Doptimize=ReleaseFast
+zig build --build-file core/build.zig native test-host -Dbytecode -Doptimize=fast
 python3 core/http-test.py
 ```
 
-Omit `-Dbytecode` for source. [Scheduler tests](core/host-test.zig) interleave requests, edit a live route, collect, reject stale completions, abandon runaway turns and check request roots. The [socket test](core/http-test.py) checks concurrent service, preopened file identity, binary uploads, framing limits, timeout, saturation, error logs, shutdown during a CPU loop and restart on the same port. It starts and terminates its own child on a free port.
+Omit `-Dbytecode` for source. [Scheduler tests](core/host-test.zig) interleave requests, edit a live route, collect, reject stale completions, abandon runaway turns and check request roots. The [socket test](core/http-test.py) starts and terminates its own child on a free port. It exercises fragmented chunks, `100 Continue`, ordered pipelines, half-close, file identity, 64 partial uploads alongside stalled readers, upload and scheduler saturation, timeout recovery, error logs, shutdown during a CPU loop and restart on the same port.
+
+## The event loop buys capacity at a small latency cost
+
+On Linux the old driver reused 32 connections on 34 threads. The event loop reused all 1,024 on six threads. At capacity the new process held about 28 MiB of resident memory. After closing the clients, its descriptor count returned from 1,032 to eight in all three runs. These are keep-alive sockets, not 1,024 simultaneous evaluations.
+
+| Playground `GET /` | Threaded | Evented |
+| --- | ---: | ---: |
+| One client, median | 150 µs | 156 µs |
+| One client plus 1,000 idle, median | Beyond limit | 167 µs |
+| Eight clients, requests/s | 9,646 | 9,440 |
+| Eight clients, p99 | 1.03 ms | 1.15 ms |
+
+The [benchmark](benchmarks/cross-language/embedded/connections.py) checks the 1,173-byte `index.html` from the shared routes. Both drivers used Zig 0.17.1, optimized bytecode, the same boot image, one CPU for the server and another for Python. The table gives medians of [27 blocks](benchmarks/cross-language/embedded/connections.jsonl) per case, 600 requests each, across three launches. Each launch discarded one warmup block and shuffled the driver order. This closed-loop test does not measure peak throughput. The Linux loop still scans connections for deadlines on each wake.
+
+To repeat on Linux with CPUs 2 and 4 and a descriptor limit above 1,032, run from the repository root. The benchmark starts its own servers on ephemeral loopback ports.
+
+```sh
+old=$(mktemp -d)
+git archive feabaae core | tar -x -C "$old"
+zig build --build-file core/build.zig native -Dbytecode -Doptimize=fast
+cp core/boot.core "$old/core/"
+zig build --build-file "$old/core/build.zig" native -Dbytecode -Doptimize=fast -Dreuse-boot -p "$old"
+for run in 1 2 3; do
+  taskset -c 2 python3 benchmarks/cross-language/embedded/connections.py 4 "$old/bin/wisp" core/zig-out/bin/wisp
+done
+```
 
 ## Design and remaining work
 
-The following describes the longer-term contract. A shared scheduler for Deno, independent cancellation of in-flight reads, revocable subgrants, service tape restoration and preemptible turns remain design goals. The native implementation above uses a single event per turn and keeps a connection slot until the worker finishes.
+The following describes the longer-term contract. A shared scheduler for Deno, independent cancellation of in-flight reads, revocable subgrants, service tape restoration and preemptible turns remain design goals. The native implementation uses one event per turn and can close a connection while a worker still holds its request slot.
 
 ## A request can go to sleep in the middle of an ordinary function
 
@@ -86,7 +116,7 @@ For v1, stop admission and drain or cancel before saving a service image. Restor
 
 ## Keep the evaluator out of the blocking pool
 
-Use Zig 0.16 `std.Io.Threaded` and `Io.Group.concurrent` for tasks that must progress independently. `async` may execute inline. If file work moves out of connection workers, reserve independent capacity for it. A connection waiting on Lisp must never occupy the last worker needed to finish its file read.
+Use Zig's `std.Io.Threaded` and `Io.Group.concurrent` for tasks that must progress independently. `async` may execute inline. Reserve independent capacity for file work. A connection waiting on Lisp must never occupy the last worker needed to finish its file read.
 
 Use bounded ingress, work and completion queues. Reserve one completion per admitted operation, separate from ingress. A worker must be able to report retirement even during shutdown. Keep cancellation control independent of the saturated data queue. Apply both count and byte limits before copying, including a maximum result reservation. Reject excess requests with 503 or close before admission; report `:busy` for a denied work reservation. On any dispatch failure unwind the reservations and settle the wait. Poll deadlines, drain bounded batches of completions and admissions, then run ready tasks round-robin. Sleep until a wakeup or the next timer when idle.
 

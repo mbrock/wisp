@@ -1,11 +1,17 @@
-//! Native HTTP/1.1 driver. Each connection worker also performs its own
-//! file reads, so a full set of parked requests cannot starve the I/O pool.
+//! One nonblocking socket loop, one heap owner, and a bounded file pool.
+//! A connection, a suspended Wisp request and a queued reply have independent
+//! lifetimes. Only the loop touches descriptors and connection state.
 const std = @import("std");
 const Io = std.Io;
-const Stream = Io.net.Stream;
 const posix = std.posix;
+const sys = posix.system;
 const Host = @import("host.zig");
+const Wire = @import("http-wire.zig");
 const Allocator = std.mem.Allocator;
+const max_connections = 1024;
+const Poller = @import("http-poll.zig").Poller(max_connections + 2);
+const max_uploads = 32 * 1024 * 1024;
+const max_replies = 128 * 1024 * 1024;
 const request_ms = 5000;
 const idle_ms = 10000;
 
@@ -18,11 +24,188 @@ fn stop(_: posix.SIG) callconv(.c) void {
     stopping.store(true, .release);
 }
 
-const Exchange = struct {
+const Storage = struct {
+    arena: std.heap.ArenaAllocator,
+    upload: usize = 0,
+    reply: usize = 0,
+
+    fn release(s: *Storage, d: *Driver) void {
+        s.arena.deinit();
+        d.uploads -= s.upload;
+        _ = d.replies.fetchSub(s.reply, .monotonic);
+        s.* = .{ .arena = .init(d.gpa) };
+    }
+};
+
+const Connection = struct {
+    socket: Poller.Watch,
+    state: enum { head, interim, body, running, sleeping, writing, closed } = .head,
+    deadline: i64,
+    input: Wire.Input = .{},
+    head: Wire.Head = undefined,
+    body: Wire.Body = undefined,
+    storage: Storage,
+    task: ?*Task = null,
+    output: Wire.Output = undefined,
+    // Host.snapshot limits application headers. Leave space for framing.
+    headers: [Host.max_head + 256]u8 = undefined,
+
+    fn cancel(c: *Connection, d: *Driver) void {
+        const t = c.task orelse return;
+        t.conn = null;
+        t.cancelled.store(true, .release);
+        c.task = null;
+        if (c.state == .sleeping) d.complete(t, .disconnect);
+    }
+
+    fn close(c: *Connection, d: *Driver) void {
+        c.cancel(d);
+        c.storage.release(d);
+        _ = sys.close(c.socket.fd);
+        c.state = .closed;
+    }
+
+    fn reject(c: *Connection, status: std.http.Status, time: i64) void {
+        c.head.keep = false;
+        c.output = .response(&c.headers, .@"HTTP/1.1", false, false, .{ .status = status });
+        c.state = .writing;
+        c.deadline = time + 1000;
+    }
+
+    fn parse(c: *Connection, d: *Driver, time: i64) void {
+        c.advance(d, time) catch |err| c.reject(switch (err) {
+            error.StreamTooLong => .payload_too_large,
+            error.HttpExpectationFailed => .expectation_failed,
+            error.TooManyHeaders => .request_header_fields_too_large,
+            error.OutOfMemory => .service_unavailable,
+            else => .bad_request,
+        }, time);
+    }
+
+    fn advance(c: *Connection, d: *Driver, time: i64) !void {
+        if (c.state == .head) {
+            const a = c.storage.arena.allocator();
+            c.head = try c.input.head(a) orelse return;
+            c.deadline = time + request_ms;
+            c.head.request.deadline = c.deadline;
+            const size = if (c.head.chunked) Host.max_body else c.head.length;
+            if (size > max_uploads - d.uploads) return c.reject(.service_unavailable, time);
+            c.body = try .init(a, c.head);
+            c.storage.upload = size;
+            d.uploads += size;
+            if (c.head.expect) {
+                c.state = .interim;
+                c.output = .{ .head = "HTTP/1.1 100 Continue\r\n\r\n" };
+                return;
+            }
+            c.state = .body;
+        }
+        c.head.request.body = try c.body.take(&c.input) orelse return;
+        const slot = d.free.findFirstSet() orelse return c.reject(.service_unavailable, time);
+        d.free.unset(slot);
+        const t = &d.tasks[slot];
+        t.* = .{
+            .conn = c,
+            .slot = slot,
+            .storage = c.storage,
+            .request = c.head.request,
+            .event = .{ .admit = .{ .slot = slot, .request = c.head.request } },
+        };
+        c.storage = .{ .arena = .init(d.gpa) };
+        c.task = t;
+        c.state = .running;
+        d.inbox.putOneUncancelable(d.io, t) catch unreachable;
+    }
+
+    fn read(c: *Connection, d: *Driver, time: i64) void {
+        const n = posix.read(c.socket.fd, c.input.bytes[c.input.used..]) catch |err| switch (err) {
+            error.WouldBlock => return,
+            else => return c.close(d),
+        };
+        if (n == 0) return c.close(d);
+        c.input.used += n;
+        c.parse(d, time);
+    }
+
+    fn write(c: *Connection, d: *Driver, time: i64) void {
+        const out = &c.output;
+        // Bound the work per ready socket. The response body stays in its
+        // original arena even when the kernel accepts only part of a write.
+        var vec = [_]posix.iovec_const{
+            .{ .base = out.head.ptr, .len = out.head.len },
+            .{ .base = out.body.ptr, .len = @min(out.body.len, 256 * 1024) },
+        };
+        const msg = posix.msghdr_const{
+            .name = null,
+            .namelen = 0,
+            .iov = &vec,
+            .iovlen = if (out.body.len == 0) 1 else 2,
+            .control = null,
+            .controllen = 0,
+            .flags = 0,
+        };
+        const rc = sys.sendmsg(c.socket.fd, &msg, posix.MSG.NOSIGNAL);
+        switch (posix.errno(rc)) {
+            .SUCCESS => {},
+            .AGAIN, .INTR => return,
+            else => return c.close(d),
+        }
+        if (rc == 0) return c.close(d);
+        const n: usize = @intCast(rc);
+        out.body = out.body[n -| out.head.len..];
+        out.head = out.head[@min(n, out.head.len)..];
+        if (out.head.len + out.body.len != 0) return;
+        if (c.state == .interim) {
+            c.state = .body;
+        } else {
+            if (!c.head.keep) return c.close(d);
+            c.storage.release(d);
+            c.state = .head;
+            c.deadline = time + idle_ms;
+        }
+        // A single read can contain the body or the next pipelined request.
+        c.parse(d, time);
+    }
+
+    fn ready(c: *Connection, d: *Driver, events: i16, time: i64) void {
+        if (events & (posix.POLL.ERR | posix.POLL.NVAL) != 0) return c.close(d);
+        // macOS reports IN | HUP for a peer's shutdown(SHUT_WR), even
+        // while request bytes are pending. Read through to EOF in that case.
+        if (events & posix.POLL.HUP != 0 and events & posix.POLL.IN == 0) return c.close(d);
+        if (time >= c.deadline) {
+            switch (c.state) {
+                .running, .sleeping, .body => {
+                    c.cancel(d);
+                    c.reject(.gateway_timeout, time);
+                },
+                else => c.close(d),
+            }
+            return;
+        }
+        switch (c.state) {
+            .head, .body => if (events & posix.POLL.IN != 0) c.read(d, time),
+            .writing, .interim => if (events & posix.POLL.OUT != 0) c.write(d, time),
+            .sleeping => if (time >= c.task.?.command.wait.op.wake_at) {
+                c.state = .running;
+                d.complete(c.task.?, .elapsed);
+            },
+            .running => {},
+            .closed => unreachable,
+        }
+    }
+};
+
+// Exactly one queue or thread owns the task at a time. Only the reactor
+// touches conn, and cancellation never frees an in-flight task's storage.
+const Task = struct {
+    conn: ?*Connection,
+    slot: usize,
+    cancelled: std.atomic.Value(bool) = .init(false),
+    storage: Storage,
+    request: Host.Request,
     event: Host.Event,
-    arena: Allocator,
     command: Host.Command = undefined,
-    ready: Io.Event = .unset,
+    consumed: ?*Io.Event = null,
 };
 
 const Driver = struct {
@@ -30,208 +213,203 @@ const Driver = struct {
     gpa: Allocator,
     files: []const Io.File,
     clock: *std.atomic.Value(i64),
-    inbox: Io.Queue(*Exchange),
-    sockets: Io.Queue(Stream),
-    mutex: Io.Mutex = .init,
-    active: [Host.capacity]?Stream = @splat(null),
-    deadlines: [Host.capacity]i64 = @splat(0),
+    tasks: []Task,
+    free: std.StaticBitSet(Host.capacity) = .full,
+    uploads: usize = 0,
+    replies: std.atomic.Value(usize) = .init(0),
+    inbox: Io.Queue(*Task),
+    reads: Io.Queue(*Task),
+    done: Io.Queue(*Task),
+    pipe: [2]posix.fd_t,
 
-    // A worker cannot return or free its arena until the owner acknowledges
-    // its event. One message per worker bounds the queue even during shutdown.
-    fn exchange(d: *Driver, arena: Allocator, event: Host.Event) Host.Command {
-        var ex = Exchange{ .event = event, .arena = arena };
-        d.inbox.putOneUncancelable(d.io, &ex) catch unreachable;
-        ex.ready.waitUncancelable(d.io);
-        return ex.command;
+    fn complete(d: *Driver, t: *Task, outcome: Host.Outcome) void {
+        t.event = .{ .complete = .{ .ticket = t.command.wait.ticket, .outcome = outcome } };
+        d.inbox.putOneUncancelable(d.io, t) catch unreachable;
     }
 
     fn evaluate(d: *Driver, host: *Host) void {
-        while (d.inbox.getOneUncancelable(d.io)) |ex| {
-            defer ex.ready.set(d.io);
-            if (stopping.load(.acquire)) {
-                switch (ex.event) {
-                    .admit => {
-                        ex.command = .drop;
+        while (d.inbox.getOneUncancelable(d.io)) |t| {
+            t.command = d.turn(host, t);
+            if (t.consumed) |event| {
+                t.consumed = null;
+                event.set(d.io);
+            }
+            switch (t.command) {
+                .wait => |wait| switch (wait.op) {
+                    .read => {
+                        d.reads.putOneUncancelable(d.io, t) catch unreachable;
                         continue;
                     },
-                    .complete => |*c| c.outcome = .disconnect,
-                }
+                    .reject => |reason| {
+                        d.complete(t, .{ .failed = reason });
+                        continue;
+                    },
+                    .wake_at => {},
+                },
+                .reply => |reply| {
+                    if (reply.failure) |why| std.log.warn("{s} {s}: {f}", .{ t.request.method, t.request.path, std.ascii.hexEscape(why, .lower) });
+                    // Only this thread adds bytes. At most one new snapshot
+                    // exists outside the queued reply budget at a time.
+                    if (reply.body.len > max_replies - d.replies.load(.monotonic)) {
+                        _ = t.storage.arena.reset(.free_all);
+                        t.command = .{ .reply = .{ .status = .service_unavailable } };
+                    } else {
+                        t.storage.reply = reply.body.len;
+                        _ = d.replies.fetchAdd(reply.body.len, .monotonic);
+                    }
+                },
+                .drop => {},
             }
-            ex.command = host.turn(ex.arena, now(d.io), ex.event) catch |err|
-                .{ .reply = .failed(@errorName(err)) };
+            d.done.putOneUncancelable(d.io, t) catch unreachable;
+            // The queue carries the data. A full nonblocking pipe already
+            // guarantees a wakeup, including when completions coalesce.
+            while (posix.errno(sys.write(d.pipe[1], "!", 1)) == .INTR) {}
         } else |_| {}
     }
 
-    fn watch(d: *Driver, time: i64) void {
-        d.clock.store(time, .monotonic);
-        d.mutex.lockUncancelable(d.io);
-        defer d.mutex.unlock(d.io);
-        for (d.active, d.deadlines) |maybe, deadline| {
-            if (maybe) |stream| {
-                if (time >= deadline) stream.shutdown(d.io, .both) catch {};
-            }
+    fn turn(d: *Driver, host: *Host, t: *Task) Host.Command {
+        if (stopping.load(.acquire) or t.cancelled.load(.acquire)) switch (t.event) {
+            .admit => return .drop,
+            .complete => |*c| c.outcome = .disconnect,
+        };
+        return host.turn(t.storage.arena.allocator(), now(d.io), t.event) catch |err|
+            .{ .reply = .failed(@errorName(err)) };
+    }
+
+    fn worker(d: *Driver) Io.Cancelable!void {
+        while (d.reads.getOneUncancelable(d.io)) |t| {
+            var scratch = std.heap.ArenaAllocator.init(d.gpa);
+            defer scratch.deinit();
+            var consumed: Io.Event = .unset;
+            t.consumed = &consumed;
+            d.complete(t, d.readFile(t, scratch.allocator()));
+            // Bound outstanding file bytes to one result per worker. The
+            // owner never waits on a worker, even when all four are busy.
+            consumed.waitUncancelable(d.io);
+        } else |_| {}
+    }
+
+    fn readFile(d: *Driver, t: *Task, a: Allocator) Host.Outcome {
+        if (t.cancelled.load(.acquire) or stopping.load(.acquire)) return .disconnect;
+        if (now(d.io) >= t.request.deadline) return .{ .failed = .io };
+        const file = d.files[t.command.wait.op.read];
+        const len = file.length(d.io) catch return .{ .failed = .io };
+        if (len > Host.max_response) return .{ .failed = .too_large };
+        const buf = a.alloc(u8, @intCast(len)) catch return .{ .failed = .io };
+        const n = file.readPositionalAll(d.io, buf, 0) catch return .{ .failed = .io };
+        if (n != len) return .{ .failed = .io };
+        return .{ .bytes = buf };
+    }
+
+    fn finish(d: *Driver, t: *Task) void {
+        if (t.command == .wait) {
+            if (t.conn) |c| c.state = .sleeping else d.complete(t, .disconnect);
+            return;
         }
+        d.free.set(t.slot);
+        const c = t.conn orelse return t.storage.release(d);
+        c.task = null;
+        c.storage = t.storage;
+        if (t.command == .drop) return c.close(d);
+        const time = now(d.io);
+        if (time >= c.deadline) return c.reject(.gateway_timeout, time);
+        const reply = t.command.reply;
+        if (reply.status == .no_content or reply.status == .not_modified) c.head.keep = false;
+        c.output = .response(&c.headers, c.head.version, c.head.keep, std.mem.eql(u8, c.head.request.method, "HEAD"), reply);
+        c.state = .writing;
+        c.deadline += 1000;
+        // Try the common small response immediately rather than polling again.
+        c.write(d, time);
     }
 
-    fn worker(d: *Driver, slot: usize) Io.Cancelable!void {
-        while (d.sockets.getOneUncancelable(d.io)) |stream| {
-            defer stream.close(d.io);
-            d.mutex.lockUncancelable(d.io);
-            d.active[slot] = stream;
-            d.deadlines[slot] = now(d.io) + idle_ms;
-            d.mutex.unlock(d.io);
-            defer {
-                d.mutex.lockUncancelable(d.io);
-                d.active[slot] = null;
-                d.mutex.unlock(d.io);
+    fn run(d: *Driver, listener: posix.fd_t) !void {
+        var sockets: [max_connections]*Connection = undefined;
+        var count: usize = 0;
+        defer {
+            stopping.store(true, .release);
+            d.clock.store(std.math.maxInt(i64), .monotonic);
+            for (sockets[0..count]) |c| {
+                if (c.state != .closed) c.close(d);
+                d.gpa.destroy(c);
             }
-            if (stopping.load(.acquire)) return;
-            d.connection(stream, slot) catch |err| switch (err) {
-                error.ReadFailed, error.WriteFailed, error.HttpConnectionClosing, error.HttpRequestTruncated => {},
-                else => std.log.debug("HTTP: {s}", .{@errorName(err)}),
-            };
-        } else |_| {}
-    }
-
-    fn connection(d: *Driver, stream: Stream, slot: usize) !void {
-        var in: [Host.max_head]u8 = undefined;
-        var out: [4096]u8 = undefined;
-        var reader = stream.reader(d.io, &in);
-        var writer = stream.writer(d.io, &out);
-        var server = std.http.Server.init(&reader.interface, &writer.interface);
+            while (d.free.count() != Host.capacity) d.finish(d.done.getOneUncancelable(d.io) catch unreachable);
+            std.debug.assert(d.uploads == 0 and d.replies.load(.monotonic) == 0);
+        }
+        var poll = try Poller.init();
+        defer poll.deinit();
+        var accept: Poller.Watch = .{ .fd = listener };
+        var done: Poller.Watch = .{ .fd = d.pipe[0] };
+        var retry: i64 = 0;
         while (!stopping.load(.acquire)) {
-            d.mutex.lockUncancelable(d.io);
-            d.deadlines[slot] = now(d.io) + idle_ms;
-            d.mutex.unlock(d.io);
-            var req = server.receiveHead() catch |err| switch (err) {
-                error.HttpHeadersInvalid => return reject(server.out, .bad_request),
-                error.HttpHeadersOversize => return reject(server.out, .request_header_fields_too_large),
-                else => return err,
-            };
-            const deadline = now(d.io) + request_ms;
-            d.mutex.lockUncancelable(d.io);
-            d.deadlines[slot] = deadline + 1000;
-            d.mutex.unlock(d.io);
-            var arena = std.heap.ArenaAllocator.init(d.gpa);
-            defer arena.deinit();
-            const a = arena.allocator();
-            const request = receive(&req, a, deadline) catch |err| return reject(server.out, switch (err) {
-                error.StreamTooLong => .payload_too_large,
-                error.HttpExpectationFailed => .expectation_failed,
-                error.TooManyHeaders => .request_header_fields_too_large,
-                error.OutOfMemory => .service_unavailable,
-                else => .bad_request,
-            });
-            var command = d.exchange(a, .{ .admit = .{ .slot = slot, .request = request } });
-            while (command == .wait) {
-                const wait = command.wait;
-                var scratch = std.heap.ArenaAllocator.init(d.gpa);
-                defer scratch.deinit();
-                const outcome = d.perform(stream, wait.op, deadline, scratch.allocator());
-                command = d.exchange(a, .{ .complete = .{ .ticket = wait.ticket, .outcome = outcome } });
-            }
-            if (command == .reply) if (command.reply.failure) |failure| {
-                // Error text can hold request bytes. Keep each entry on one line.
-                std.log.warn("{s} {s}: {f}", .{ request.method, request.path, std.ascii.hexEscape(failure, .lower) });
-            };
-            if (command == .drop or stopping.load(.acquire)) return;
-            if (now(d.io) >= deadline) return reject(server.out, .gateway_timeout);
-            const reply = command.reply;
-            // std.http emits Connection: close with .none, even if a POST
-            // reader has already put the connection back in the ready state.
-            const unframed = reply.status == .no_content or reply.status == .not_modified;
-            try req.respond(reply.body, .{
-                .status = reply.status,
-                .version = req.head.version,
-                .extra_headers = reply.headers,
-                .transfer_encoding = if (unframed) .none else null,
-            });
-            if (unframed or !req.head.keep_alive or server.reader.state != .ready) return;
-        }
-    }
-
-    fn perform(d: *Driver, stream: Stream, op: Host.Operation, deadline: i64, scratch: Allocator) Host.Outcome {
-        if (stopping.load(.acquire)) return .disconnect;
-        switch (op) {
-            .reject => |reason| return .{ .failed = reason },
-            .read => |i| {
-                // The previous Lisp turn may itself have used up the deadline.
-                // The owner handles expiry before delivering any outcome.
-                if (now(d.io) >= deadline) return .{ .failed = .io };
-                const file = d.files[i];
-                const len = file.length(d.io) catch return .{ .failed = .io };
-                if (len > Host.max_response) return .{ .failed = .too_large };
-                const buf = scratch.alloc(u8, @intCast(len)) catch return .{ .failed = .io };
-                const n = file.readPositionalAll(d.io, buf, 0) catch return .{ .failed = .io };
-                if (n != len) return .{ .failed = .io };
-                return .{ .bytes = buf };
-            },
-            .wake_at => |wake| {
-                // A reset/hangup can retire a pending timer without a write.
-                var poll = [_]posix.pollfd{.{ .fd = stream.socket.handle, .events = 0, .revents = 0 }};
-                while (!stopping.load(.acquire)) {
-                    const remaining = @min(wake, deadline) - now(d.io);
-                    if (remaining <= 0) return .elapsed;
-                    if ((posix.poll(&poll, @intCast(@min(remaining, 50))) catch return .disconnect) > 0) return .disconnect;
+            const start = now(d.io);
+            var wake = start + 50;
+            try poll.watch(&accept, if (start >= retry) posix.POLL.IN else 0);
+            try poll.watch(&done, posix.POLL.IN);
+            var live: usize = 0;
+            for (sockets[0..count]) |c| {
+                if (c.state == .closed) {
+                    d.gpa.destroy(c);
+                    continue;
                 }
-                return .disconnect;
-            },
+                wake = @min(wake, c.deadline);
+                if (c.state == .sleeping) wake = @min(wake, c.task.?.command.wait.op.wake_at);
+                const events: i16 = switch (c.state) {
+                    .head, .body => posix.POLL.IN,
+                    .interim, .writing => posix.POLL.OUT,
+                    else => 0,
+                };
+                poll.watch(&c.socket, events) catch {
+                    c.close(d);
+                    d.gpa.destroy(c);
+                    continue;
+                };
+                sockets[live] = c;
+                live += 1;
+            }
+            count = live;
+            try poll.wait(@intCast(@max(0, wake - start)));
+            const time = now(d.io);
+            d.clock.store(time, .monotonic);
+            for (sockets[0..count]) |c| c.ready(d, c.socket.revents, time);
+            if (done.revents != 0) {
+                var bytes: [Host.capacity]u8 = undefined;
+                _ = try posix.read(d.pipe[0], &bytes);
+                var batch: [Host.capacity]*Task = undefined;
+                const n = try d.done.get(d.io, &batch, 0);
+                for (batch[0..n]) |t| d.finish(t);
+            }
+            if (accept.revents == 0) continue;
+            for (0..32) |_| {
+                const fd = sys.accept(listener, null, null);
+                switch (posix.errno(fd)) {
+                    .SUCCESS => {},
+                    .INTR, .CONNABORTED => continue,
+                    .AGAIN => break,
+                    .MFILE, .NFILE, .NOBUFS, .NOMEM => {
+                        retry = time + 50;
+                        break;
+                    },
+                    else => |err| return posix.unexpectedErrno(err),
+                }
+                if (count == max_connections) {
+                    _ = sys.close(fd);
+                    continue;
+                }
+                nonblock(fd) catch {
+                    _ = sys.close(fd);
+                    continue;
+                };
+                const c = d.gpa.create(Connection) catch {
+                    _ = sys.close(fd);
+                    continue;
+                };
+                c.* = .{ .socket = .{ .fd = fd }, .deadline = time + idle_ms, .storage = .{ .arena = .init(d.gpa) } };
+                sockets[count] = c;
+                count += 1;
+            }
         }
     }
 };
-
-fn reject(writer: *Io.Writer, status: std.http.Status) !void {
-    try writer.print("HTTP/1.1 {d} {s}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", .{ @intFromEnum(status), status.phrase().? });
-    try writer.flush();
-}
-
-fn receive(req: *std.http.Server.Request, a: Allocator, deadline: i64) !Host.Request {
-    const head = req.head;
-    if (!std.mem.startsWith(u8, head.target, "/") or head.method == .CONNECT) return error.BadTarget;
-    for (head.target) |c| if (c <= ' ' or c >= 127 or c == '#' or c == '\\') return error.BadTarget;
-    if (head.transfer_compression != .identity or (head.content_length != null and head.transfer_encoding != .none)) return error.BadFraming;
-    const body = head.method.requestHasBody();
-    if (!body and ((head.content_length orelse 0) != 0 or head.transfer_encoding != .none or head.expect != null)) return error.BadFraming;
-    if ((head.content_length orelse 0) > Host.max_body) return error.StreamTooLong;
-
-    // Starting a body reader invalidates *all* borrowed strings in the head.
-    const target = try a.dupe(u8, head.target);
-    var parts = std.mem.splitScalar(u8, target, '?');
-    const path = parts.first();
-    var headers: std.ArrayList(std.http.Header) = .empty;
-    var has_host = false;
-    var lines = std.mem.splitSequence(u8, req.head_buffer, "\r\n");
-    _ = lines.first();
-    while (lines.next()) |line| {
-        if (line.len == 0) break;
-        if (headers.items.len >= Host.max_headers) return error.TooManyHeaders;
-        const colon = std.mem.findScalar(u8, line, ':') orelse return error.BadHeader;
-        const name = line[0..colon];
-        const value = std.mem.trim(u8, line[colon + 1 ..], " \t");
-        if (!Host.validHeader(.{ .name = name, .value = value })) return error.BadHeader;
-        if (std.ascii.eqlIgnoreCase(name, "host")) {
-            if (has_host or value.len == 0) return error.BadHeader;
-            has_host = true;
-        } else if (std.ascii.eqlIgnoreCase(name, "content-length")) {
-            for (value) |c| if (!std.ascii.isDigit(c)) return error.BadFraming;
-        } else if (std.ascii.eqlIgnoreCase(name, "transfer-encoding")) {
-            if (!std.ascii.eqlIgnoreCase(value, "chunked")) return error.BadFraming;
-        } else if (std.ascii.eqlIgnoreCase(name, "connection")) {
-            if (!std.ascii.eqlIgnoreCase(value, "keep-alive")) req.head.keep_alive = false;
-        }
-        try headers.append(a, .{ .name = try a.dupe(u8, name), .value = try a.dupe(u8, value) });
-    }
-    if (!has_host and head.version == .@"HTTP/1.1") return error.BadHeader;
-    var bytes: []const u8 = "";
-    if (body) {
-        if (head.transfer_encoding == .none and head.content_length == null) req.head.content_length = 0;
-        const r = try req.readerExpectContinue(&.{});
-        bytes = try r.allocRemaining(a, .limited(Host.max_body + 1));
-        if (bytes.len > Host.max_body) return error.StreamTooLong;
-        if (req.server.reader.state != .ready) return error.BadFraming;
-    }
-    return .{ .method = @tagName(head.method), .path = path, .query = parts.rest(), .headers = headers.items, .body = bytes, .deadline = deadline };
-}
 
 fn check(err: posix.E) !void {
     return switch (err) {
@@ -242,15 +420,22 @@ fn check(err: posix.E) !void {
     };
 }
 
+fn nonblock(fd: posix.fd_t) !void {
+    const flags = sys.fcntl(fd, posix.F.GETFL, @as(c_int, 0));
+    try check(posix.errno(flags));
+    try check(posix.errno(sys.fcntl(fd, posix.F.SETFL, flags | (1 << @bitOffsetOf(posix.O, "NONBLOCK")))));
+    try check(posix.errno(sys.fcntl(fd, posix.F.SETFD, @as(c_int, posix.FD_CLOEXEC))));
+}
+
 // A keep-alive client leaves the port in TIME_WAIT when we stop. Io.net can
 // only allow a restart by also setting SO_REUSEPORT, which would let two
 // servers share the port and split its connections.
 fn listen(io: Io, port: u16) !Io.net.Server {
-    const sys = posix.system;
     const rc = sys.socket(posix.AF.INET, posix.SOCK.STREAM, 0);
     try check(posix.errno(rc));
     var socket = Io.net.Socket{ .handle = @intCast(rc), .address = .{ .ip4 = .loopback(port) } };
     errdefer socket.close(io);
+    try nonblock(socket.handle);
     try posix.setsockopt(socket.handle, posix.SOL.SOCKET, posix.SO.REUSEADDR, std.mem.asBytes(&@as(c_int, 1)));
     var addr = posix.sockaddr.in{ .port = std.mem.nativeToBig(u16, port), .addr = @bitCast([4]u8{ 127, 0, 0, 1 }) };
     var len: posix.socklen_t = @sizeOf(@TypeOf(addr));
@@ -285,8 +470,30 @@ pub fn serve(gpa: Allocator, io: Io, port: u16, app: []const u8, assets: []const
     defer host.heap.deinit();
     var listener = try listen(io, port);
     defer listener.deinit(io);
-    var events: [Host.capacity]*Exchange = undefined;
-    var d = Driver{ .io = io, .gpa = gpa, .files = files, .clock = &host.service.clock, .inbox = .init(&events), .sockets = .init(&.{}) };
+    var pipe: [2]posix.fd_t = undefined;
+    try check(posix.errno(sys.pipe(&pipe)));
+    defer for (pipe) |fd| {
+        _ = sys.close(fd);
+    };
+    for (pipe) |fd| try nonblock(fd);
+    const tasks = try gpa.alloc(Task, Host.capacity);
+    defer gpa.free(tasks);
+    // One outstanding message per task. No producer needs to wait for space,
+    // including a cancellation or file completion during shutdown.
+    var inbox: [Host.capacity]*Task = undefined;
+    var reads: [Host.capacity]*Task = undefined;
+    var done: [Host.capacity]*Task = undefined;
+    var d = Driver{
+        .io = io,
+        .gpa = gpa,
+        .files = files,
+        .clock = &host.service.clock,
+        .tasks = tasks,
+        .inbox = .init(&inbox),
+        .reads = .init(&reads),
+        .done = .init(&done),
+        .pipe = pipe,
+    };
     var owner = try io.concurrent(Driver.evaluate, .{ &d, &host });
     defer {
         d.inbox.close(io);
@@ -302,22 +509,10 @@ pub fn serve(gpa: Allocator, io: Io, port: u16, app: []const u8, assets: []const
     defer posix.sigaction(.TERM, &term, null);
     var workers: Io.Group = .init;
     defer {
-        stopping.store(true, .release);
-        d.sockets.close(io);
-        d.watch(std.math.maxInt(i64));
+        d.reads.close(io);
         workers.await(io) catch {};
     }
-    for (0..Host.capacity) |i| try workers.concurrent(io, Driver.worker, .{ &d, i });
+    for (0..4) |_| try workers.concurrent(io, Driver.worker, .{&d});
     std.log.info("Wisp HTTP listening on {f}", .{listener.socket.address});
-    var poll = [_]posix.pollfd{.{ .fd = listener.socket.handle, .events = posix.POLL.IN, .revents = 0 }};
-    while (!stopping.load(.acquire)) {
-        const ready = try posix.poll(&poll, 50);
-        d.watch(now(io));
-        if (ready == 0) continue;
-        const stream = listener.accept(io) catch |err| switch (err) {
-            error.ConnectionAborted => continue,
-            else => return err,
-        };
-        if (try d.sockets.put(io, &.{stream}, 0) == 0) stream.close(io);
-    }
+    try d.run(listener.socket.handle);
 }

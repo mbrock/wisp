@@ -324,8 +324,10 @@ core/zig-out/bin/wisp serve 8767 app.wisp home=web/index.html
 #+END_SRC
 
 Try =/hello/world= or =/=. The launcher opens only the files you name.
-While one request waits for a timer or file, the same image can run
-another route. Use trusted code: a CPU loop can block the image for
+On Linux and macOS, one event loop handles up to 1,024 sockets. Up to
+128 requests can share the image, including those waiting for a timer
+or file. Idle connections and partial uploads use no evaluator slots.
+Use trusted code: a CPU loop can block the image for
 up to five seconds. Errors and =print= output go to stderr.
 See [[file:HOST.md][the host notes]] for limits, tests and measurements.
 
