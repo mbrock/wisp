@@ -20,7 +20,8 @@ immature/ and far from ready for any serious use.
 
 Run Wisp [[#building][natively with Zig]] or try the [[https://mbrock.github.io/wisp/][live browser playground]].
 Both hosts run the same Lisp evaluator. The development HTTP server
-currently uses Deno and WebAssembly.
+currently uses Deno and WebAssembly. The [[file:HOST.md][native host proposal]] describes
+how to run the same Wisp routes over Zig HTTP.
 
 Feel free to join the [[https://discord.gg/BeKtM3x687][Wisp Discord chat]] if you're interested
 in following the development work, hacking on the system, or
