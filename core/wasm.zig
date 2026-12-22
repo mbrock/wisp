@@ -330,6 +330,7 @@ export fn wisp_heap_load_tab_col(
     col: usize,
     len: usize,
 ) ?[*]u8 {
+    heap.discardCode();
     const params = ColumnLoadParams{
         .heap = heap,
         .col = col,

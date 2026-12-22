@@ -116,6 +116,8 @@ pub fn done(tidy: *Tidy) Heap {
 // growing a table. The next allocation reuses the space left behind.
 fn promote(tidy: *Tidy) Heap {
     const h = tidy.old;
+    // Dead young indices can be reused even though the era did not flip.
+    h.discardCode();
     const young = &tidy.new;
     const bytes = young.allocated;
     if (Profile.time_gc) {

@@ -29,6 +29,7 @@ const Sexp = @import("./sexp.zig");
 const Keys = @import("./keys.zig");
 const Tape = @import("./tape.zig");
 const Profile = @import("./profile.zig");
+const Bytecode = @import("bytecode.zig");
 
 const Tag = Word.Tag;
 const Era = Word.Era;
@@ -349,6 +350,8 @@ pub const Heap = struct {
     nextPinId: u27 = 1,
 
     roots: std.ArrayList(*u32) = .empty,
+    // Host storage only. Never a tape field or a source of GC roots.
+    code: if (compiled) ?*Bytecode.Cache else void = if (compiled) null else {},
 
     // Every frame below this allocation watermark may be shared
     // by a captured context. Freeze in O(1), copy on first write.
@@ -361,6 +364,7 @@ pub const Heap = struct {
 
     const min_budget = 1024 * 1024;
     const options = @import("heap_options");
+    pub const compiled = @hasDecl(options, "bytecode") and options.bytecode;
     pub const nursery = if (@hasDecl(options, "nursery")) options.nursery else 0;
 
     const Generation = struct {
@@ -501,7 +505,17 @@ pub const Heap = struct {
         try heap.set(.sym, .val, sym, val);
     }
 
+    pub fn discardCode(heap: *Heap) void {
+        if (compiled) {
+            const cache = heap.code orelse return;
+            cache.arena.deinit();
+            heap.orb.destroy(cache);
+            heap.code = null;
+        }
+    }
+
     pub fn deinit(heap: *Heap) void {
+        heap.discardCode();
         if (nursery != 0) heap.generation.remembered.deinit(heap.orb);
         heap.v08.deinit(heap.orb);
         heap.v32.list.deinit(heap.orb);
@@ -577,6 +591,7 @@ pub const Heap = struct {
         comptime tag: Tag,
         comptime c: Col(tag),
     ) []u32 {
+        heap.beforeWrite(tag, c);
         if (nursery != 0) heap.generation.promotion_budget = 0;
         return heap.tab(tag).col(c);
     }
@@ -602,8 +617,27 @@ pub const Heap = struct {
         if (Wisp.tagOf(p) != tag)
             try badPointerTag();
 
+        heap.beforeWrite(tag, c);
         if (comptime !isCounter(tag, c)) try heap.remember(tag, p);
         return heap.tab(tag).cell(c, ref(p));
+    }
+
+    // Any pair can be executable source. Global values, lexical slots and
+    // call counters are read at run time, not baked into instructions.
+    inline fn beforeWrite(heap: *Heap, comptime tag: Tag, comptime c: Col(tag)) void {
+        if (comptime compiled and switch (tag) {
+            .duo => true,
+            .sym => c == .fun or c == .pkg,
+            .fun => c == .par or c == .exp or c == .env,
+            else => false,
+        }) heap.invalidateCode();
+    }
+
+    fn invalidateCode(heap: *Heap) void {
+        if (compiled) {
+            const cache = heap.code orelse return;
+            if (cache.program != null) cache.reset();
+        }
     }
 
     fn isCounter(comptime tag: Tag, comptime c: Col(tag)) bool {
@@ -629,6 +663,7 @@ pub const Heap = struct {
         if (Wisp.tagOf(ptr) != tag)
             try badPointerTag();
 
+        if (tag == .duo or tag == .sym or tag == .fun) heap.invalidateCode();
         try heap.remember(tag, ptr);
         heap.tab(tag).list.set(ref(ptr), val);
     }

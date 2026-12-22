@@ -27,8 +27,7 @@ const Tape = @import("./tape.zig");
 const Profile = @import("./profile.zig");
 const Continuation = @import("./continuation.zig");
 const Bytecode = @import("bytecode.zig");
-const options = @import("heap_options");
-const compiled = @hasDecl(options, "bytecode") and options.bytecode;
+const compiled = Heap.compiled;
 
 const Step = @This();
 const Heap = Wisp.Heap;
@@ -40,11 +39,20 @@ const Status = enum { val, exp };
 heap: *Heap,
 run: *Run,
 tmp: std.mem.Allocator,
-cache: if (compiled) ?*Bytecode.Cache else void = if (compiled) null else {},
+allow_bytecode: bool = false,
 
 fn enterCompiled(step: *Step, fun: u32, args: []const u32) !bool {
-    const cache = step.cache orelse return false;
-    if (wtf) return false;
+    if (!step.allow_bytecode or wtf) return false;
+    const h = step.heap;
+    // Lend the arena to the VM. A collection may replace the entire heap
+    // while its registers are live. Host calls always return to source first.
+    const cache = h.code orelse blk: {
+        const fresh = try h.orb.create(Bytecode.Cache);
+        fresh.* = .{ .arena = std.heap.ArenaAllocator.init(h.orb) };
+        break :blk fresh;
+    };
+    h.code = null;
+    defer h.code = cache;
     const result = try Bytecode.enter(cache, step, fun, args) orelse return false;
     if (comptime Profile.enabled) {
         Profile.stats.bytecode_entries += 1;
@@ -876,7 +884,6 @@ fn invokeJet(step: *Step, jet: u32, arg: u32, rev: bool) !void {
 }
 
 fn invokeJetValues(step: *Step, jet: u32, args: []u32) !void {
-    if (compiled and step.cache != null and Bytecode.invalidates(jet)) step.cache.?.reset();
     const idx = Wisp.Imm.from(jet).idx;
     const def = Jets.jets[idx];
     // JS can synchronously call Wisp with an outer run and borrowed words
@@ -1052,17 +1059,14 @@ fn evaluateLoop(heap: *Heap, run: *Run, limit: u32, breakpoint: u32, allow_bytec
         .heap = heap,
         .run = run,
         .tmp = tmp.get(),
+        .allow_bytecode = allow_bytecode,
     };
 
     var i: u32 = 0;
-    var cache = Bytecode.Cache{ .arena = std.heap.ArenaAllocator.init(heap.orb) };
-    defer if (compiled) cache.arena.deinit();
-    if (compiled and allow_bytecode) step.cache = &cache;
     while (true) {
         if (limit > 0 and i >= limit) break;
 
         if ((heap.please_tidy and !heap.inhibit_gc) or (limit == 0 and heap.needsCollection())) {
-            if (compiled) cache.reset();
             try step.collect(null);
         }
 
@@ -1846,6 +1850,74 @@ test "bytecode retains four singleton DO frames per iteration at capture" {
         }
         try expectEqual(top, way);
     }
+}
+
+test "bytecode sees bounded edits across evaluations and keeps tapes independent" {
+    var heap = try newTestHeap();
+    defer heap.deinit();
+    _ = try heap.load(
+        \\(defvar *delta* 1)
+        \\(defun inner (x) (+ x *delta*))
+        \\(defun outer () (inner 9))
+    );
+    var run = initRun(try Sexp.read(&heap, "(outer)"));
+    try expectEqual(10, try evaluate(&heap, &run, 0));
+    const bytes = try heap.orb.alloc(u8, Tape.byteSize(&heap));
+    defer heap.orb.free(bytes);
+    _ = try Tape.writeToMemory(&heap, bytes);
+    var clone = try Tape.loadFromMemory(heap.orb, heap.cap, bytes);
+    defer clone.deinit();
+    if (compiled) try std.testing.expect(heap.code != null and clone.code == null);
+
+    for ([_][]const u8{
+        "(set-symbol-value! '*delta* 2)",
+        "(set-head! (code #'inner) '-)",
+        "(set-tail! (code #'inner) '(x 5))",
+        "(set-code! #'inner '(+ x 20))",
+        "(set-symbol-function! 'inner (fn (x) (- x 6)))",
+    }, [_]u32{ 11, 7, 4, 29, 3 }) |edit, expected| {
+        run = initRun(try Sexp.read(&heap, edit));
+        _ = try evaluate(&heap, &run, 10_000);
+        run = initRun(try Sexp.read(&heap, "(outer)"));
+        try expectEqual(expected, try evaluate(&heap, &run, 0));
+    }
+    try Tidy.gc(&heap, &.{});
+    if (compiled) try std.testing.expect(heap.code == null);
+    run = initRun(try Sexp.read(&clone, "(outer)"));
+    try expectEqual(10, try evaluate(&clone, &run, 0));
+    try expectEvalHeap(&clone, "2", "(function-call-count #'outer)");
+}
+
+test "bytecode reuses sibling plans, evicts at entry and never roots idle closures" {
+    if (!compiled) return error.SkipZigTest;
+    var heap = try newTestHeap();
+    defer heap.deinit();
+    _ = try heap.load("(defun reader (x) (fn () x))");
+    const baseline = heap.vat.fun.list.len;
+    var run = initRun(nil);
+    var step = Step{ .heap = &heap, .run = &run, .tmp = heap.orb, .allow_bytecode = true };
+    for (0..80) |i| {
+        run = initRun(try Sexp.read(&heap, if (i % 2 == 0) "(reader 13)" else "(reader 27)"));
+        const closure = try evaluate(&heap, &run, 1000);
+        run = initRun(nil);
+        try std.testing.expect(try step.enterCompiled(closure, &.{}));
+        try expectEqual(@as(u32, if (i % 2 == 0) 13 else 27), run.val);
+        try expectEqual(1, try heap.get(.fun, .cnt, closure));
+    }
+    try expectEqual(1, heap.code.?.program.?.count);
+    for (0..64) |i| {
+        const value: u32 = @intCast(i);
+        const fun = try heap.new(.fun, .{ .par = nil, .exp = value, .env = nil, .sym = nil, .cnt = 0 });
+        run = initRun(nil);
+        try std.testing.expect(try step.enterCompiled(fun, &.{}));
+        try expectEqual(value, run.val);
+    }
+    try expectEqual(1, heap.code.?.program.?.count);
+    const era = heap.era;
+    try step.collect(null);
+    if (Heap.nursery != 0) try expectEqual(era, heap.era);
+    try std.testing.expect(heap.code == null);
+    try expectEqual(baseline, heap.vat.fun.list.len);
 }
 
 test "bytecode invalidation, window overflow and bounded evaluation" {

@@ -1,4 +1,4 @@
-//! Private register code for one evaluation. No heap object refers to it.
+//! Disposable register code shared by evaluations on one heap.
 const std = @import("std");
 const W = @import("wisp.zig");
 const Step = @import("step.zig");
@@ -92,14 +92,21 @@ const Program = struct {
     arena: Allocator,
     plans: [max_functions]Plan = undefined,
     count: u8 = 0,
+    dynamic_templates: std.StaticBitSet(max_functions) = .empty,
     words: []u32,
     stack: []Frame,
 
     fn target(p: *Program, fun: u32, arity: usize) !?u8 {
-        for (p.plans[0..p.count], 0..) |plan, i| {
+        const f = try p.heap.row(.fun, fun);
+        for (p.plans[0..p.count], 0..) |*plan, i| {
+            // A template can also serve one static target (often itself
+            // in a recursive function). Indirect calls supply their own env.
+            if (plan.fun == nil and plan.exp == f.exp and plan.par == f.par) {
+                plan.fun = fun;
+                plan.env = f.env;
+            }
             if (plan.fun == fun) return if (plan.params.len == arity) @intCast(i) else null;
         }
-        const f = try p.heap.row(.fun, fun);
         return p.add(fun, f, arity);
     }
 
@@ -109,12 +116,13 @@ const Program = struct {
         // A call site usually sees the same body with fresh bindings.
         // The index is a hint only, including after a moving collection.
         const cached = &p.plans[site.imm];
-        if (cached.exp == f.exp and cached.par == f.par and cached.params.len == arity) return cached;
-        const first = p.count;
-        const id = try p.template(f, arity) orelse return null;
-        if (first != p.count) try compile(p, first);
-        site.imm = id;
-        return &p.plans[id];
+        if (cached.exp != f.exp or cached.par != f.par or cached.params.len != arity) {
+            const first = p.count;
+            site.imm = try p.template(f, arity) orelse return null;
+            if (first != p.count) try compile(p, first);
+        }
+        p.dynamic_templates.set(site.imm);
+        return &p.plans[site.imm];
     }
 
     fn template(p: *Program, f: W.Row(.fun), arity: usize) !?u8 {
@@ -172,16 +180,6 @@ fn jet(comptime name: []const u8) u32 {
             if (std.mem.eql(u8, j.txt, name)) break :blk W.Imm.make(.jet, i).word();
         }
         @compileError("unknown jet " ++ name);
-    };
-}
-
-// The compiler specializes on actual function cells and source pairs, never
-// on global values or captured environments. STEP! and LOAD can run more
-// guest code. Browser jets can expose writable columns or reenter Wisp.
-pub fn invalidates(op: u32) bool {
-    return switch (op) {
-        jet("SET-HEAD!"), jet("SET-TAIL!"), jet("SET-CODE!"), jet("SET-SYMBOL-FUNCTION!"), jet("STEP!"), jet("LOAD") => true,
-        else => W.browser and W.Imm.from(op).idx >= Jets.core_jet_count,
     };
 }
 
@@ -641,10 +639,11 @@ pub const Roots = struct {
                 .conditional, .sequence => {},
             };
         }
-        // Dynamic calls can look up code again before the VM returns.
-        // Trace templates without pinning their closure instances. Erase
-        // inactive keys before the heap can reuse a dead function index.
-        for (p.plans[0..p.count]) |*plan| if (plan.fun == nil) try roots.movePlan(gc, plan);
+        // A loop can revisit a dynamic call after every collection. Trace
+        // templates used by this VM entry, never a history of past requests.
+        var used = p.dynamic_templates.iterator(.{});
+        while (used.next()) |i| try roots.movePlan(gc, &p.plans[i]);
+        // Erase inactive keys before the heap can reuse a dead index.
         for (p.plans[0..p.count]) |*plan| {
             if (!plan.live) {
                 plan.fun = W.zap;
@@ -720,11 +719,14 @@ pub const Cache = struct {
 
     pub fn reset(cache: *Cache) void {
         cache.program = null;
-        _ = cache.arena.reset(.retain_capacity);
+        _ = cache.arena.reset(.{ .retain_with_limit = 512 * 1024 });
     }
 
     fn get(cache: *Cache, h: *Heap) !*Program {
-        if (cache.program) |p| return p;
+        if (cache.program) |p| {
+            p.heap = h; // Heap can be moved by value between evaluations.
+            return p;
+        }
         const arena = cache.arena.allocator();
         const p = try arena.create(Program);
         p.* = .{
@@ -781,23 +783,33 @@ fn discardsContinuation(plan: *const Plan) bool {
 pub fn enter(cache: *Cache, step: *Step, fun: u32, args: []const u32) !?Result {
     const h = step.heap;
     const run = step.run;
-    const p = try cache.get(h);
     errdefer cache.reset();
     defer if (comptime Profile.enabled) {
         Profile.stats.bytecode_peak_capacity = @max(Profile.stats.bytecode_peak_capacity, cache.arena.queryCapacity());
     };
-    const first = p.count;
-    const entry = try p.target(fun, args.len) orelse return null;
+    const f = try h.row(.fun, fun);
+    var p = try cache.get(h);
+    // Only evict between VM entries, never under a suspended caller. Keep
+    // serving hits even if a large call graph used the very last slot.
+    var first = p.count;
+    const entry = try p.template(f, args.len) orelse retry: {
+        if (first != max_functions) return null;
+        cache.reset();
+        p = try cache.get(h);
+        first = 0;
+        break :retry try p.template(f, args.len) orelse return null;
+    };
     if (first != p.count) try compile(p, first);
     var plan = &p.plans[entry];
     if (plan.code.items[0].op == .exit) return null;
+    p.dynamic_templates = .empty;
     const words = p.words;
     const stack = p.stack;
     @memcpy(words[0..args.len], args);
     var depth: usize = 0;
     var prompt_depth: u16 = 0;
     try count(h, fun, plan.params.len);
-    var env = if (plan.boxed) try bindScope(h, plan.env, plan.params, words) else plan.env;
+    var env = if (plan.boxed) try bindScope(h, f.env, plan.params, words) else f.env;
     var base: usize = 0;
     var pc: usize = 0;
     // Inactive cache entries are stale after a flip. Active code remains

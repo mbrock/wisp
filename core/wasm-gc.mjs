@@ -78,4 +78,14 @@ globalThisImport = () => {
 assert.equal(evaluate('(let ((x (list 10))) (+ (js-global-this) (head x)))'), 42);
 assert.ok(api.wisp_heap_bytesize(heap) < 1024 * 1024);
 api.wisp_heap_free_pin(heap, pin);
+
+// A host import can edit a warmed callee and call its caller recursively.
+evaluate("(set-symbol-function! 'leaf (fn () 7))");
+evaluate("(set-symbol-function! 'read-leaf (fn () (+ 1 (leaf))))");
+assert.equal(evaluate('(read-leaf)'), 8);
+globalThisImport = () => {
+    evaluate("(set-code! #'leaf 42)");
+    return evaluate('(read-leaf)');
+};
+assert.equal(evaluate('(+ (read-leaf) (+ (js-global-this) (read-leaf)))'), 94);
 api.wisp_heap_deinit(heap);
