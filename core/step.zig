@@ -2235,6 +2235,20 @@ test "STRING-SLICE" {
     ,
         \\(string-slice "FOOBAR!" 3 (+ 3 3))
     );
+    try expectEval("bounds-error",
+        \\(try (string-slice "abc" 2 1) (catch (e k) (vector-get (vector-get e 2) 0)))
+    );
+}
+
+test "STRING-SLICE can grow the pool that owns its input" {
+    var heap = try newTestHeap();
+    defer heap.deinit();
+    const src = try heap.newv08("prefix:payload");
+    try heap.v08.appendNTimes(heap.orb, 0, heap.v08.capacity - heap.v08.items.len);
+    var run = initRun(nil);
+    var step = Step{ .heap = &heap, .run = &run, .tmp = heap.orb };
+    try Jets.Funs.@"STRING-SLICE"(&step, src, 7, 14);
+    try expectEqualStrings("payload", try heap.v08slice(run.val));
 }
 
 test "preexpansion walks callback bodies and preserves function metadata" {

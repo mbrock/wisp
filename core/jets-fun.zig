@@ -907,20 +907,23 @@ pub fn @"STRING-SLICE"(
     iw: u32,
     jw: u32,
 ) anyerror!void {
-    var str = try step.heap.v08slice(strptr);
+    const len = try step.heap.get(.v08, .len, strptr);
     const i = try wordint(iw);
     const j = try wordint(jw);
 
-    if (i < 0 or i > str.len or j < 0 or j > str.len) {
+    if (i < 0 or j < i or j > len) {
         return step.fail(&.{
             step.heap.kwd.@"BOUNDS-ERROR",
             strptr,
             iw,
             jw,
-            intword(@intCast(str.len)),
+            intword(@intCast(len)),
         });
     }
 
+    // Growing the byte pool invalidates slices borrowed from it.
+    try step.heap.v08.ensureUnusedCapacity(step.heap.orb, @intCast(j - i));
+    const str = try step.heap.v08slice(strptr);
     step.give(.val, try step.heap.newv08(
         str[@intCast(i)..@intCast(j)],
     ));
