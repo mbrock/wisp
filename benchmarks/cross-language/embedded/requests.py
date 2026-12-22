@@ -13,6 +13,8 @@ TYPES = {'/': 'text/html', '/index.js': 'text/javascript', '/demo.wisp': 'applic
 PORTS = {'wisp': 8765, 'js': 8766}
 if '--nursery' in sys.argv:
     PORTS = {'bc-vm': 8765, 'js': 8766, 'bc-source': 8767, 'bc-full': 8768}
+elif '--effects' in sys.argv:
+    PORTS = {'bc-vm': 8765, 'bc-fx': 8767, 'bc-fx-route': 8768}
 BLOCKS = 20
 REPEATS = 50
 
@@ -39,6 +41,11 @@ def measure():
                 assert response.getheader('cache-control') == 'no-store'
                 if block >= 0:
                     writer.writerow([block, engine, path, elapsed])
+    if 'bc-fx-route' in clients:
+        client = clients['bc-fx-route']
+        client.request('GET', '/nonexistent')
+        response = client.getresponse()
+        assert response.status == 404 and response.read() == b'no route'
 
 
 def analyze(filename):
@@ -59,5 +66,8 @@ if __name__ == '__main__':
     elif '--nursery' in sys.argv:
         analyze('nursery-requests.csv')
         analyze('nursery-repeat.csv')
+    elif '--effects' in sys.argv:
+        analyze('effects-requests.csv')
+        analyze('effects-repeat.csv')
     else:
         analyze('requests.csv')

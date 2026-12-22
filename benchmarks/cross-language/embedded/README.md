@@ -1,10 +1,53 @@
-# Wisp closes most of the Git gap and still pays for effects
+# Wisp runs the original two-prompt router in one bytecode entry
 
-**With bytecode and the default 1 MiB nursery, a 1,000-change summary took 103 µs, 1.22× QuickJS time and 3.79× Lua time.** A late route hit still cost 24× QuickJS time. The Wisp router walks lists and captures eight continuations. The JS and Lua versions scan arrays and return directly.
+**A late hit fell from 25.7 to 7.43 µs, a miss from 21.7 to 4.78 µs.** The [native router](../../../core/lisp/repo-benchmarks.wisp) still walks lists and uses the same effects. QuickJS takes 1.08 µs for the hit with arrays and ordinary returns. The gap is now 6.9×. On the Git summary the two are effectively tied.
+
+[Reproduce](REPRODUCE.md#measure-effects-and-resumes) · [720 process timings](effects.jsonl) · [144 in-process timings](effects-bench.jsonl) · [100 profiles](effects-profile.jsonl) · [HTTP](effects-requests.csv) · [HTTP repeat](effects-repeat.csv)
+
+## The VM now skips work that handlers discard
+
+Median time per additional job over 12 randomized blocks on one Linux x86-64 Xeon core. Each block subtracts the time for one job from a separate batch process, then divides by the additional jobs. Zig 0.16.0 ReleaseFast with LLVM, stock columns, 1 MiB nursery. **Previous → new VM, old library** holds the boot image fixed. The final VM and source interpreter use the same rebuilt image with the updated effect library. All three VMs use identical batch sizes.
+
+| Job | Source | Previous VM | New VM, old library | New VM | QuickJS | Lua |
+|---|---:|---:|---:|---:|---:|---:|
+| Last of eight routes | 87.4 µs | 25.7 µs | 7.51 µs | 7.43 µs | 1.08 µs | 0.62 µs |
+| Reject all routes | 54.3 µs | 21.7 µs | 4.85 µs | 4.78 µs | 0.85 µs | 0.44 µs |
+| 20 Git changes | 54.3 µs | 2.66 µs | 2.29 µs | 2.27 µs | 1.93 µs | 0.63 µs |
+| 1,000 Git changes | 2,875 µs | 104 µs | 86.1 µs | 83.0 µs | 84.7 µs | 27.0 µs |
+| TAK | 37.8 ms | 3.28 ms | 3.28 ms | 3.28 ms | 1.91 ms | 1.22 ms |
+
+The hit still makes 209 function calls and eight logical captures. The handlers return a constant or the request, so no code can observe a snapshot. One hit went from 27 exits to zero, and from 139 heap continuation allocations to one. Even **3,200 hits** needed just one such allocation for the whole batch, versus 475,486 before. Collections fell from 29 to three. Wisp still creates 27 closures per hit. Each gets its own environment and counter even when it reuses compiled code.
+
+The compiler also lets scalar operations read local registers directly when later operands cannot change them. That matters to the Git loop. The 1,000-row estimates span 79.8–111.6 µs in the final VM and 82.5–143.8 µs in QuickJS. Don't infer a winner from the small median difference. A fresh process including startup took 2.92 and 2.74 ms respectively.
+
+## Resuming a real continuation benefits most from releasing its predecessor
+
+The router never resumes. These separate `wisp-bench` workloads resume **every** request. The clock covers one unbounded evaluation including compilation and collection, after setup and parsing. These are medians per request over 12 shuffled blocks, without profiling overhead.
+
+| Work per request | Batch | Previous VM | New VM, old library | New VM |
+|---|---:|---:|---:|---:|
+| Resume immediately | 5,000 | 5.53 µs | 4.68 µs | 2.31 µs |
+| Resume through 64 additions | 1,200 | 41.7 µs | 29.5 µs | 10.6 µs |
+
+The VM publishes a normal multi-shot snapshot when the handler might inspect it. Source still composes it. Finishing a frozen call's last argument in scratch space helps cut heap frame allocations in the deep batch from 174,001 to 93,594. The larger time saving came with **no further change in that count**. The library now constructs the handler outside the thunk's scope. Previously each reinstated handler retained the previous continuation via that thunk. A regression test keeps the last resume reachable, collects after two and 100 preceding sends, checks equal live frame counts and resumes twice. Before the fix it found nine versus 303 frames.
+
+The profiles agree on function calls, searches, captures, continuation invocations and boundaries across 21 single jobs and four batches within each image. The new library adds one helper call per handler installation. The tests also check that `raise` searches the suspended segment first and propagates to the caller if no inner handler catches it.
+
+## The server wins mainly on late matches
+
+The same three static files ran through the real Wasm development server in Deno. Each column shows first run / fresh-process repeat, in ms, over 3,000 sequential loopback GETs per build per run after warmup. The middle row isolates the runtime with the original web code. The last row also moves each route attempt into a parameterized function, so its prompt no longer captures a `let` scope that forces an exit.
+
+| Wasm server | Median | p95 | p99 |
+|---|---:|---:|---:|
+| Previous VM | 0.549 / 0.613 | 1.109 / 1.230 | 2.366 / 2.526 |
+| New VM, original web code | 0.531 / 0.583 | 1.057 / 1.156 | 2.378 / 2.615 |
+| New VM and route helper | 0.490 / 0.560 | 0.929 / 1.053 | 2.433 / 2.688 |
+
+Median latency fell 9–11% overall. The early `/demo.wisp` match barely changed or got slightly slower. The late `/` match fell from 0.570 to 0.492 ms and from 0.639 to 0.563 ms. **p99 rose in both runs.** These timings include the bridge, file reads and HTTP. They don't measure concurrent throughput or isolate pauses. The separate missing-route check now returns `404 no route` instead of 500: the bridge handles empty argument vectors and the router sends the result to `:respond`. Callback pin ownership remains a separate problem.
+
+## Earlier comparison: the nursery helped the allocation-heavy VM
 
 [Reproduce](REPRODUCE.md#measure-the-default-nursery) · [600 native timings](nursery.jsonl) · [HTTP](nursery-requests.csv) · [HTTP repeat](nursery-repeat.csv) · [Heap probe](nursery-heap.jsonl) · [Collector controls](../../gc/README.md)
-
-## The VM wins on ordinary calls, the nursery on repeated allocation
 
 Median cost per additional job in 12 randomized blocks on one Linux Xeon core. Each estimate subtracts a single-job process from a batch and divides by the extra jobs. Batches vary by runtime; the two VM builds use identical counts. All three Wisp builds use Zig 0.16.0 ReleaseFast with LLVM, the same frozen image, standard columns, allocation pressure and pointer filtering. Source with the nursery is the default. `-Dbytecode` enables the [VM](../../../BYTECODE.md); `-Dnursery=0` disables minor collections.
 

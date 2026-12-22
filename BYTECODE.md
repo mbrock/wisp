@@ -1,10 +1,18 @@
 # Bytecode Wisp: keep the machine you can stop
 
-**With the default nursery, bytecode runs the Git summary 26.7× faster than source and the continuation router 3.4× faster on a late hit.** The bytecode is disposable. The [exit test](core/step.zig) stops during argument two, frees the compiler arena, collects, reloads a tape into a new heap and resumes twice in source. The first resume returns `(OLD 1 7 2)`. After editing the old callee and the pending third argument, the second returns `(PATCHED 1 8 42)`. The original caller ran once.
+**The original router now takes 7.43 µs for a late hit, down from 25.7 µs in the previous VM and 87.4 µs in source.** The bytecode is disposable. The [exit test](core/step.zig) stops during argument two, frees the compiler arena, collects, reloads a tape into a new heap and resumes twice in source. The first resume returns `(OLD 1 7 2)`. After editing the old callee and the pending third argument, the second returns `(PATCHED 1 8 42)`. The original caller ran once.
 
 Try `zig build -Dbytecode -Doptimize=ReleaseFast` in `core`. The [VM](core/bytecode.zig) is experimental and off by default. The CLI and Wasm can use it for unlimited evaluation. Stepping, breakpoints, finite fuel and boot generation stay in source. The tape format and browser ABI are unchanged.
 
-**[Allocation pressure](benchmarks/gc/README.md) now replaces the step clock.** In a paired follow-up, the VM took 106 µs instead of 358 µs per 1,000-change summary after loading the script. It collected zero times instead of twelve per 16 jobs. Both native and Wasm now use a 1 MiB nursery unless built with `-Dnursery=0`. In the [current application comparison](benchmarks/cross-language/embedded/README.md), the nursery barely moved the summary but cut VM route hits from 32.6 to 25.0 µs. The original measurements below predate both changes.
+## A prompt can stay private until a handler needs its continuation
+
+The [application comparison](benchmarks/cross-language/embedded/README.md) separates three cases. A router hit still makes eight logical captures but now completes in one entry with zero exits. A handler that resumes through 64 additions needs real frames and takes 10.6 µs per request, down from 41.7 µs. On the actual Wasm server, median GET latency fell 9–11% while p99 rose in both runs.
+
+`CALL-WITH-PROMPT` links a suspended caller to the previous delimiter. `SEND-WITH-DEFAULT!` searches only that chain. On a match the VM publishes the crossed segments, excluding the matching delimiter, into a normal [snapshot](core/continuation.zig). The handler runs outside the delimiter. Only a complete two-instruction handler returning a literal or its first argument can omit the snapshot. An unused parameter name alone proves nothing: `env` or another closure could expose it. On a miss, an unsupported target or an actual resume, the VM hands the evaluated operands back to source.
+
+Fresh closures share a plan by parameter and body identity. Each invocation uses the actual closure's counter and environment. Functions that create closures materialize a shared parameter scope and mirror local assignments. Creating a closure under a virtual `let` still exits. Scalar jets can read locals directly, except that `(+ x (set! x 4))` must save the old `x`. A failed guard publishes the saved prefix and the actual last operand even when those registers aren't adjacent.
+
+**[Allocation pressure](benchmarks/gc/README.md) replaces the step clock.** Both native and Wasm use a 1 MiB nursery unless built with `-Dnursery=0`. The measurements immediately below predate these changes and the effect instructions.
 
 ## The first compiler won most on ordinary calls
 
@@ -28,17 +36,17 @@ On the same heap in the [dispatch harness](benchmarks/cross-language/embedded/by
 
 Separate instrumented runs found one VM entry, no exits and one heap continuation for the entire 16-job batch. Twelve collections took a median **61%** of the batch time (59–62% across runs). Lowering three functions took about 5 µs per batch, excluding initial arena setup and entry lookup. The arena reserved 216,210 bytes including register and frame storage. Don't subtract profiled times from uninstrumented medians.
 
-The VM meets the 12 ms TAK and 270 µs Git targets in the current incremental process harness. Even with the nursery, late hits still cost about 25 µs against a 20 µs target. **Keep the VM opt-in.**
+The current VM clears the 12 ms TAK, 270 µs Git and 20 µs late-hit targets. **Keep the VM opt-in** until publication latency and the remaining host boundaries are better understood.
 
 ## What the prototype implements
 
-The compiler walks existing function forms, including pre-expanded macros. It emits private Zig instructions and parallel exit paths, without a bytecode file, loader or independent verifier. It caches up to 64 fixed-arity closures per evaluation, indexed by function identity. Named targets stay fixed until a pair, code or function-cell write, `step!`, `load`, a browser jet or collection invalidates the cache. Free reads use the source lookup rules. Unsupported operations return to source before execution. Failed primitive guards publish the last operand as a value with the original call pending.
+The compiler walks existing function forms, including pre-expanded macros. It emits private Zig instructions and parallel exit paths, without a bytecode file, loader or independent verifier. It caches up to 64 plans at a time, including optional parameters when all arguments are supplied. Named targets stay fixed until a pair, code or function-cell write, `step!`, `load`, a browser jet or collection invalidates the cache. Free reads use the source lookup rules. Unsupported operations return to source before execution. Failed primitive guards publish the last operand as a value with the original call pending.
 
-The compiler limits applications to 16 arguments, expressions to 32 levels, and functions to 512 instructions and 128 slots. A full window (2,048 callers or 32,768 words) publishes the suspended callers and starts the already-counted callee body in source. Singleton `DO` uses the ordinary window, preserving the four visible frames per row without a specialized history log. At callee entry the VM checks the heap allocation budget. When due, the collector forwards live registers and reachable code dependencies. Only active code survives until the next return to source.
+The compiler limits applications to 16 arguments, expressions to 32 levels, and functions to 512 instructions and 128 slots. A full window (2,048 callers or 32,768 words) publishes the suspended callers and starts the already-counted callee body in source. Singleton `DO` uses the ordinary window, preserving the four visible frames per row without a specialized history log. At callee entry the VM checks the heap allocation budget. The collector forwards live registers, prompt tags and handlers, activation environments, dynamic templates and reachable code dependencies. It invalidates stale keys and the VM discards the cache on returning to source after collection.
 
-The [tests](core/step.zig) also cover collection during a parallel initializer, shared scope mutation, overflow without replay, edited code, deep recursion and fuel. Both standalone suites passed 95 of 96 tests, with the same [pre-existing suspended-error failure](benchmarks/heap/README.md). The result held in a temporary build running the normally bounded `evalString` suite without a limit. Node/WASI smoke tests covered repeated GC, 3,000 non-tail calls, bounded evaluation, two resumes and a synchronous JS import that re-entered Wisp to edit a callee. The browser UI and publication tail latency remain unverified.
+The [tests](core/step.zig) cover crossed prompts under moving GC, shared mutable bindings across resumes, indirect call counters, overflow without replay, edited code, deep recursion and fuel. All 106 standalone tests passed in both modes with the nursery, including the previously failing suspended-error case. The same checks passed with an unbounded `evalString` in a temporary build. Full-GC builds skipped the two nursery-only tests. Node/WASI checks covered repeated GC, 3,000 non-tail calls, bounded evaluation, two resumes and a synchronous JS import that re-entered Wisp to edit a callee.
 
-The rest of this document records the initial experiment and target design. Compact encoding, shared plans across closures and the specialized history log are proposals.
+The rest of this document records the initial experiment and target design. Compact encoding and the specialized history log are proposals.
 
 ## What the hand-assembled loop measured
 

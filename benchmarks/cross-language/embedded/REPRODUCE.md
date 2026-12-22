@@ -4,6 +4,9 @@ Run from the Wisp repository root. To read the archived samples without any runt
 
 ```sh
 b=benchmarks/cross-language/embedded
+python3 -B "$b/measure.py" --effects
+python3 -B "$b/effects.py"
+python3 -B "$b/requests.py" --effects
 python3 -B "$b/measure.py" --nursery
 python3 -B "$b/requests.py" --nursery
 cat "$b/nursery-heap.jsonl"
@@ -44,9 +47,73 @@ END
 export PATH="$out/lua-5.5.1/src:$out/quickjs-2026-06-04:$PATH"
 ```
 
+## Measure effects and resumes
+
+Prepare the inputs above. Use the previous VM and the new runtime with the original boot image (`vm`, `fast`), then the new VM and source interpreter with the new library (`fx`, `fx-source`). The image contains the Lisp handler, so rebuilding Zig with the old image alone won't test the retention fix. `effects-boot.core.gz` came from `zig build boot-image -Doptimize=ReleaseFast` at `96e09d0`. Freeze it across builds because boot-time symbol generation varies.
+
+```bash
+d=$PWD/.amp/in/orb-backup/effects
+dest=$PWD/core/zig-out
+mkdir -p "$d"
+printf 'pub const %s = false;\n' semantic_profile heap_metrics reserve_survivors > "$d/plain.zig"
+printf 'pub const bytecode = true;\npub const nursery: usize = 1048576;\npub const row_mask: u32 = 0;\npub const direct_columns = false;\n' > "$d/options.zig"
+for mode in vm fast fx fx-source; do
+  rev=57bde63; image=$b/effects-boot.core.gz; flags=(-Dbytecode)
+  case "$mode" in
+    vm) rev=a0d17d5; image=benchmarks/gc/raw/boot.core.gz; plain=old ;;
+    fast) rev=5e6f5b0; image=benchmarks/gc/raw/boot.core.gz; plain=old-handler ;;
+    fx) plain=release ;;
+    fx-source) flags=() ;;
+  esac
+  mkdir -p "$d/$mode"
+  git archive "$rev" core | tar -x -C "$d/$mode"
+  src=$d/$mode/core
+  gzip -dc "$image" > "$src/boot.core"
+  (cd "$src" && zig build install bench-build -Doptimize=ReleaseFast -Dreuse-boot \
+    "${flags[@]}" -p "$dest/bc-$mode")
+  if [ "$mode" != fx-source ]; then
+    zig build-exe -OReleaseFast -fllvm --dep build_options --dep heap_options \
+      -Mroot="$src/benchmark.zig" -Mbuild_options="$d/plain.zig" -Mheap_options="$d/options.zig" \
+      -femit-bin="$d/$plain"
+  fi
+done
+taskset -c 4 python3 -B "$b/effects.py" --profiles > "$b/effects-profile.jsonl"
+taskset -c 4 python3 -B "$b/effects.py" --measure > "$b/effects-bench.jsonl"
+taskset -c 4 python3 -B "$b/measure.py" --effects --measure > "$b/effects.jsonl"
+python3 -B "$b/effects.py"
+python3 -B "$b/measure.py" --effects
+```
+
+For HTTP, keep the old web code for the first two servers. The third uses the same Wasm as the second with the new web code. Run only on an isolated machine. Start each server in a separate terminal or supervised orb service, as in the nursery instructions below.
+
+```bash
+for pair in vm:8765 fx:8767 route:8768; do
+  mode=${pair%:*}; port=${pair#*:}; dst=$d/http-$mode
+  rev=a0d17d5; wasm=$mode
+  if [ "$mode" = route ]; then rev=57bde63; wasm=fx; fi
+  mkdir -p "$dst/core/zig-out/bin"
+  git archive "$rev" web | tar -x -C "$dst"
+  sed -i "s/(serve-http 8765/(serve-http $port/" "$dst/web/dev-server.wisp"
+  cp "$dest/bc-$wasm/bin/wisp.wasm" "$dst/core/zig-out/bin/"
+done
+# For each mode and port above:
+(cd "$d/http-$mode/web" && taskset -c 4 deno run --allow-read=.,../core/zig-out/bin \
+  --allow-net=0.0.0.0:$port server.js dev-server.wisp)
+```
+
+```bash
+for port in 8765 8767 8768; do curl -fsS -o /dev/null "http://127.0.0.1:$port/"; done
+taskset -c 6 python3 -B "$b/requests.py" --effects --measure > "$b/effects-requests.csv"
+# Restart all three servers, repeat the readiness GETs, then:
+taskset -c 6 python3 -B "$b/requests.py" --effects --measure > "$b/effects-repeat.csv"
+python3 -B "$b/requests.py" --effects
+```
+
+The client checks status, body, content type and cache policy after every timed request. It checks the new server's 404 separately outside the clock. Stop the servers afterward.
+
 ## Measure the default nursery
 
-Use the variables, inputs and engines above. The current comparison uses the GC study's boot image, which differs from the earlier heap study's. The builds only differ in their bytecode and nursery settings. The Node test expects the default 1 MiB nursery.
+Use the variables, inputs and engines above at `a0d17d5`. This comparison uses the GC study's boot image, which differs from the earlier heap study's. The builds only differ in their bytecode and nursery settings. The Node test expects the default 1 MiB nursery.
 
 ```bash
 gzip -dc benchmarks/gc/raw/boot.core.gz > core/boot.core

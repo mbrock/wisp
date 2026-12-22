@@ -128,7 +128,15 @@ def analyze(counts=COUNTS, filename='scripts.jsonl'):
 if __name__ == '__main__':
     counts = COUNTS
     filename = 'scripts.jsonl'
-    if '--nursery' in sys.argv:
+    if '--effects' in sys.argv:
+        batch = {'changes-20': 12000, 'changes-1000': 320, 'router-hit': 3200,
+                 'router-miss': 5000, 'tak': 12}
+        counts = {case: {'bc-fx-source': sizes['wisp'], 'bc-vm': batch[case],
+                         'bc-fast': batch[case], 'bc-fx': batch[case],
+                         'lua': sizes['lua'], 'qjs': sizes['qjs']}
+                  for case, sizes in COUNTS.items()}
+        filename = 'effects.jsonl'
+    elif '--nursery' in sys.argv:
         # Give the faster VM enough work to amortize process startup noise.
         batch = {'changes-20': 12000, 'changes-1000': 320, 'router-hit': 1600,
                  'router-miss': 2000, 'tak': 12}
