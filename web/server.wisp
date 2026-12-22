@@ -84,6 +84,12 @@
   (serve-file "dexp.wisp" "application/wisp"))
 (defroute ("GET" "demo.wisp")
   (serve-file "demo.wisp" "application/wisp"))
+(defroute ("GET" "transcript.wisp")
+  (serve-file "transcript.wisp" "application/wisp"))
+(defroute ("GET" "transcript.js")
+  (serve-file "transcript.js" "text/javascript"))
+(defroute ("GET" "transcript.css")
+  (serve-file "transcript.css" "text/css"))
 
 (defun preflight ()
   (add-cors-headers!)

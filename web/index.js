@@ -217,6 +217,19 @@ onload = async () => {
   const loadText = (path) =>
     fetch(path, { cache: "no-store" }).then((x) => x.text());
 
+  if (new URLSearchParams(location.search).has("transcript")) {
+    const frame = document.querySelector("wisp-frame");
+    try {
+      const { startTranscript } = await import("./transcript.js");
+      exec(ctx, await loadText("./transcript.wisp"));
+      startTranscript(frame, wispHost, cm, wisplang([]));
+    } catch (error) {
+      frame.textContent = `Cannot start the transcript: ${error.message}`;
+      throw error;
+    }
+    return;
+  }
+
   const basecode = await loadText("./js.wisp");
   const dexpcode = await loadText("./dexp.wisp");
   const democode = await loadText("./demo.wisp");

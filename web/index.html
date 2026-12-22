@@ -23,6 +23,34 @@
 <link rel=stylesheet href="index.css?dev">
 <title>Wisp</title>
 <wisp-frame></wisp-frame>
+<template id="transcript">
+  <header class="bar">
+    <a href="./" title="Open the Wisp playground in a new tab" target="_blank">Wisp</a>
+    <h1>Transcript</h1>
+    <select aria-label="Active image"></select>
+    <button id="fork" title="Copy this image with all its suspended processes">Fork image</button>
+  </header>
+  <div class="workspace">
+    <main>
+      <div class="history">
+        <div class="tools"><span id="counts"></span><button id="clear">Clear finished</button></div>
+        <div id="records"></div>
+        <p id="empty">Run a Lisp expression below or choose an example.</p>
+      </div>
+      <section class="composer">
+        <div id="editor"></div>
+        <footer><span id="hint"></span><kbd>Ctrl ↵</kbd><button id="run">Run</button></footer>
+      </section>
+      <p role="alert" hidden></p>
+    </main>
+    <aside>
+      <section><h2>Processes</h2><nav id="processes" aria-label="Processes"></nav></section>
+      <section><h2>Try an example</h2><nav id="examples" aria-label="Load an example"></nav></section>
+      <details><summary>Transcript primitives</summary><dl></dl></details>
+      <p>Fork to try another answer. Each image lives in this tab until you reload.</p>
+    </aside>
+  </div>
+</template>
 <script>
   wispModule = WebAssembly.compileStreaming(
     fetch("dist/wisp.wasm", { cache: "no-store" }))

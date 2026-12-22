@@ -19,6 +19,8 @@ both while hacking and in production, though it's still /very
 immature/ and far from ready for any serious use.
 
 Run Wisp [[#building][natively with Zig]] or try the [[https://mbrock.github.io/wisp/][live browser playground]].
+In the [[https://mbrock.github.io/wisp/?transcript][interactive transcript]], click the highlighted 41 to answer a
+waiting Lisp process. It resumes and returns 42.
 Both hosts run the same Lisp evaluator. The [[file:HOST.md][native HTTP server]] and
 the Deno/WebAssembly development server share the Wisp router and
 the playground's file routes.
@@ -404,6 +406,42 @@ small service worker keeps the static workbench available after
 it has been visited once.  Local named images can later use the
 same snapshot bytes in IndexedDB without changing the Wisp tape
 format.
+
+* Interactive transcript
+
+Open [[https://mbrock.github.io/wisp/?transcript][the transcript]] or choose /Open transcript/ in the playground.
+Each press of /Run/ (Ctrl+Enter or Cmd+Enter) starts a process in
+the same Lisp image. Try this, then run another form while the
+first one waits:
+
+#+BEGIN_SRC lisp
+(with-section "Receipt"
+  (let ((receipt (vector 41)))
+    (present receipt 'receipt)
+    (wait-for-button "Check receipt")
+    (eq? receipt (accept 'receipt "Which receipt?"))))
+#+END_SRC
+
+Press /Check receipt/, then click the highlighted vector. The
+answer is =T=: you handed the process the same object. The label
+reflects its value when printed. Picking matches the presentation
+type, while entering a Lisp expression checks its result with
+=type-of=. Use =read-string= for literal text.
+
+The /Two processes/ example starts a counter that updates one line
+with =live!=. Finish the parent and the counter keeps ticking.
+/Stop/ cancels a process and its children. /Clear finished/ releases
+a submission's records and objects once its whole family has exited.
+
+Try /Nested debugger/ and supply =(+ 10 (error :second))=. Fork
+the image at the second question, resume with 31, then switch back
+and resume with 89. The two images return 42 and 100. Only the
+selected image runs. Reloading discards all images in this tab.
+
+[[file:web/transcript.wisp][Wisp]] owns the records, suspended operations and objects. The
+[[file:web/transcript.js][browser]] sends one event at a time and updates elements by record ID.
+Run =node web/transcript-test.mjs= after =make pages= to exercise
+the same protocol without a browser.
 
 * Arrow heap export
 

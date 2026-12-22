@@ -1,6 +1,6 @@
 # A native host for a live Wisp image
 
-**`wisp serve` runs a Wisp application on Zig HTTP without JavaScript.** One evaluator shares the image among requests, even when a handler is busy computing. The native and Deno/Wasm servers share the [router](core/lisp/routes.wisp) and [14 playground routes](web/static.wisp). Deno still uses its own promise adapter and hosts the development socket.
+**`wisp serve` runs a Wisp application on Zig HTTP without JavaScript.** One evaluator shares the image among requests, even when a handler is busy computing. The native and Deno/Wasm servers share the [router](core/lisp/routes.wisp) and [playground routes](web/static.wisp). Deno still uses its own promise adapter and hosts the development socket.
 
 Run `make dev-native` for the playground on loopback port 8767. For a standalone server use `wisp serve PORT APP.wisp [[NAME=]FILE ...]` with the [README example](README.org#native-http). Zero selects a free port. Each file is a read-only regular file opened at startup. The name defaults to the exact argument. Restart after replacing a file by rename. No directory grants, eval endpoint, WebSockets, streaming, Git commands or TLS. See the [real HTTP comparison](benchmarks/cross-language/embedded/README.md) for costs, including file access and socket I/O.
 

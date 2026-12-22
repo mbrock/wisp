@@ -44,6 +44,9 @@ jobs:
       - name: Build the Pages artifact
         run: make pages
 
+      - name: Test the interactive transcript
+        run: node web/transcript-test.mjs web/pages/dist/wisp.wasm
+
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 

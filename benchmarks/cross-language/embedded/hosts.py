@@ -19,7 +19,7 @@ def routes():
     http = (ROOT / 'core/lisp/routes.wisp').read_text()
     dev = (ROOT / 'web/static.wisp').read_text()
     patterns = re.findall(r'^\(defroute (\("GET" .*?\))\s+\(serve-file ', dev, re.M)
-    assert len(patterns) == 14 and patterns[0] == '("GET" "")'
+    assert len(patterns) == dev.count('(defroute ') and patterns[0] == '("GET" "")'
     return '\n'.join([
         "(set-symbol-function! 'print (fn (x &optional stream) x))",
         http[http.index('(defun string-drop'):http.index('(defun parse-request')],
