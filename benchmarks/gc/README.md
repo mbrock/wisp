@@ -1,8 +1,8 @@
 # Wisp spends less time collecting when it counts bytes
 
-**Use allocation pressure and scalar pointer filtering by default. Try the 1 MiB nursery for native workloads with a stable live heap.** Counting bytes alone brought a bytecode summary of 1,000 Git changes from 358 to 106 µs. The nursery did nothing extra for that job. It cut a sustained routing batch with a large unrelated list from 563 to 239 ms, even after two full collections.
+**Native and Wasm builds now use allocation pressure, scalar pointer filtering and a 1 MiB nursery by default.** Counting bytes alone brought a bytecode summary of 1,000 Git changes from 358 to 106 µs. The nursery did nothing extra for that job. It cut a sustained routing batch with a large unrelated list from 563 to 239 ms, even after two full collections.
 
-From `core`, try `zig build -Doptimize=ReleaseFast -Dbytecode -Dnursery=1048576`. Omit `-Dbytecode` for source. Omit `-Dnursery` for full collections only. The nursery size is a byte threshold, not a memory limit. The browser always uses full collection because JavaScript can write directly to columns.
+From `core`, try `zig build -Doptimize=ReleaseFast -Dbytecode`. Omit `-Dbytecode` for source. Use `-Dnursery=0` for full collections only. The nursery size is a byte threshold, not a memory limit. These collector timings are native. The [application study](../cross-language/embedded/README.md) includes a separate Wasm server comparison.
 
 ## The VM was paying for objects it never allocated
 
@@ -69,6 +69,12 @@ Survivors go into scratch tables with their final indices. An 8 KiB stack buffer
 
 The pilot forced a full trace after at most 32 minors. That penalized small nurseries even when almost nothing survived. The tuned collector charges the larger of promoted bytes, one byte and 1/32 of allocation against the full-GC budget at each minor. Exhaustion makes the next collection full, so old garbage cannot stay forever under continued allocation. In the paired tuning run, the 256 KiB VM router with the list went from 30.4 to 26.7 ms. That comparison includes the scratch allocator change.
 
+## JavaScript can inspect the heap without changing it
+
+Treat raw Wasm memory as borrowed and read-only. Writing a young reference directly into an old column or vector bypasses the write barrier. The next minor collection can discard the referent or reuse its index without changing the heap era. Use Wisp setters and pins instead. The demos copy data through temporary buffers and use the tape interface to fork.
+
+An ordinary top-level callback can collect. A web primitive that calls JavaScript temporarily inhibits collection: a synchronous call back into Wisp must leave the outer computation and its borrowed arguments alone. During that interval `wisp_heap_tidy` returns `zap`; retry after returning to the host. A minor collection releases only dead young JS handles. Explicit collection outside that interval still traces all generations. Pinned callbacks remain roots.
+
 ## Reproduce the measurements
 
 Linux x86-64 Xeon, Zig 0.16.0 ReleaseFast with explicit LLVM, stock columns. Run from the repository root with full Git history. [Raw samples and frozen boot image](raw/) use gzip. The replay extracts revisions under `.amp/in/orb-backup/gc` without replacing your boot image.
@@ -82,4 +88,4 @@ bash benchmarks/gc/reproduce.sh           # rebuild and run; set CPU to override
 
 The [Git pass](summary.py) uses CPU 6, libc and the [in-process clock](../../core/bytecode-bench.zig) on 1,000 checked changes from this repository. Block zero collects counters and does not contribute timing. The other 21 blocks time the automatic VM (`source_ns`), excluding the hand loop, startup and loading. Do not combine this with the [incremental process comparison](../../BYTECODE.md) to infer a new ratio against Lua or QuickJS.
 
-The native checks cover both evaluators, rows with a 4 KiB nursery, columns with 256 KiB and 1 MiB, and full GC. They exercise cycles, repeated writes, duplicate roots, tape reload, active bytecode and eventual reclamation. The [known suspended-error trap](../heap/README.md) is excluded. Node/WASI smoke checks cover both evaluators with full GC. No browser nursery or cross-platform speedup is claimed.
+The native checks cover both evaluators, rows with a 4 KiB nursery, columns with 256 KiB and 1 MiB, and full GC. They exercise cycles, repeated writes, duplicate roots, tape reload, active bytecode and eventual reclamation. The [known suspended-error trap](../heap/README.md) is excluded. After a default build, run `node core/wasm-gc.mjs` from the repository root to check JS releases, old-to-young references and synchronous reentry. With both evaluators, Chromium ran 24 playground evaluations, forked the system and evaluated in both parent and child.

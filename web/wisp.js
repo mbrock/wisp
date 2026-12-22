@@ -335,7 +335,6 @@ export class WASD {
   exports() {
     return {
       release: (idx) => {
-        console.log("releasing", idx, this.ext.get(idx >>> 0));
         this.ext.delete(idx >>> 0);
       },
 
@@ -406,9 +405,7 @@ export class WASD {
           let element = this.convertFromWisp(elementId);
           let fun = this.convertFromWisp(funptr);
 
-          // We now run this synchronously, reentrantly.  This only
-          // works because we inhibit garbage collection
-          // during callbacks.
+          // The outer web jet inhibits collection during synchronous reentry.
           idom.patch(element, fun, data);
 
           return 0;

@@ -65,8 +65,8 @@ pub fn build(b: *std.Build) void {
     const heap = heapOptions(b, layout, rows);
     const bytecode = b.option(bool, "bytecode", "Compile unbounded evaluation to experimental register bytecode") orelse false;
     heap.addOption(bool, "bytecode", bytecode);
-    // Browser clients can mutate raw columns without going through Heap.
-    heap.addOption(usize, "nursery", b.option(usize, "nursery", "Experimental native nursery size in bytes (0 disables)") orelse 0);
+    const nursery = b.option(usize, "nursery", "Nursery size in bytes (default 1 MiB, 0 disables)") orelse 1024 * 1024;
+    heap.addOption(usize, "nursery", nursery);
     const semanticProfile = b.option(
         bool,
         "semantic-profile",
@@ -256,6 +256,7 @@ pub fn build(b: *std.Build) void {
     boot.root_module.addOptions("heap_options", columns);
     const wasmOptions = heapOptions(b, .soa, &.{});
     wasmOptions.addOption(bool, "bytecode", bytecode);
+    wasmOptions.addOption(usize, "nursery", nursery);
     wasmLib.root_module.addOptions("heap_options", wasmOptions);
     for ([_]*std.Build.Step.Compile{ exe, benchmark, image, tests, testsPrty, testsArrow }) |artifact|
         artifact.root_module.addOptions("heap_options", heap);

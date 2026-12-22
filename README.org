@@ -246,6 +246,19 @@ unlimited evaluation, then reconstructs ordinary Wisp frames before an
 effect or inspection.  Single steps, finite budgets and the default
 build use the source evaluator.  Both builds use the same tape format.
 
+** Garbage collection
+
+Native and Wasm builds use a [[file:benchmarks/gc/README.md][1 MiB nursery]] by default in both
+evaluators.  This is an allocation threshold, not a heap limit.
+Use =-Dnursery=0= for full collections only.  See the [[file:benchmarks/cross-language/embedded/README.md][application
+benchmarks]] for bytecode, collection and HTTP timings.
+
+Treat exported Wasm columns and vector views as read-only.  Raw
+writes bypass the collector's record of old objects that point to
+young ones.  Use Wisp operations for edits and pins for values that
+must survive a call.  Reacquire views after allocation or collection:
+young objects can move without changing the heap era.
+
 ** Cross-language sweep
 
 Run the Gabriel workloads in Wisp, Python, Ruby, Tcl, JavaScript,

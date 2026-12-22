@@ -861,7 +861,16 @@ fn invokeJet(step: *Step, jet: u32, arg: u32, rev: bool) !void {
 
 fn invokeJetValues(step: *Step, jet: u32, args: []u32) !void {
     if (compiled and step.cache != null and Bytecode.invalidates(jet)) step.cache.?.reset();
-    const def = Jets.jets[Wisp.Imm.from(jet).idx];
+    const idx = Wisp.Imm.from(jet).idx;
+    const def = Jets.jets[idx];
+    // JS can synchronously call Wisp with an outer run and borrowed words
+    // still on the stack. Ordinary top-level event handlers can collect.
+    const web = Wisp.browser and idx >= Jets.core_jet_count;
+    const was_inhibited = step.heap.inhibit_gc;
+    if (web) step.heap.inhibit_gc = true;
+    defer if (web) {
+        step.heap.inhibit_gc = was_inhibited;
+    };
     Profile.recordCall(.jet);
     Profile.recordCallArity(args.len);
 

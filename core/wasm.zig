@@ -88,6 +88,7 @@ export fn wisp_heap_deinit(heap: *Wisp.Heap) void {
 }
 
 export fn wisp_heap_tidy(heap: *Wisp.Heap) u32 {
+    if (heap.inhibit_gc) return Wisp.zap;
     Tidy.gc(heap, heap.roots.items) catch return Wisp.zap;
     return Wisp.nil;
 }
@@ -380,11 +381,11 @@ export fn wisp_heap_get_v08_len(heap: *Wisp.Heap, v08: u32) usize {
 }
 
 export fn wisp_heap_get_v32_ptr(heap: *Wisp.Heap, v32: u32) ?[*]const u32 {
-    return (heap.v32slice(v32) catch return null).ptr;
+    return (heap.v32view(v32) catch return null).ptr;
 }
 
 export fn wisp_heap_get_v32_len(heap: *Wisp.Heap, v32: u32) usize {
-    return (heap.v32slice(v32) catch return Wisp.zap).len;
+    return (heap.v32view(v32) catch return Wisp.zap).len;
 }
 
 export fn wisp_heap_v08_len(heap: *Wisp.Heap) usize {
@@ -475,10 +476,6 @@ export fn wisp_call(
     callee: u32,
     argptr: u32,
 ) u32 {
-    const was_inhibited = heap.inhibit_gc;
-    defer heap.inhibit_gc = was_inhibited;
-    heap.inhibit_gc = true;
-
     const pinidx = Wisp.Imm.from(callee).idx;
     const funptr = heap.pins.get(pinidx) orelse return Wisp.zap;
 
@@ -550,9 +547,6 @@ export fn wisp_call_package_function(
             [_]u32{ sym, quote },
         ) catch return Wisp.zap;
 
-        const was_inhibited = heap.inhibit_gc;
-        defer heap.inhibit_gc = was_inhibited;
-        heap.inhibit_gc = true;
         return wisp_eval(heap, exp, 0);
     } else {
         return Wisp.nil;

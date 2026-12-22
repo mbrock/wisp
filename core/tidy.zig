@@ -89,21 +89,21 @@ const JS = struct {
 };
 
 pub fn done(tidy: *Tidy) Heap {
+    // A minor discards just the suffix. Release its unreachable JS handles
+    // before promotion overwrites them. Forwarded rows have a zap marker.
+    if (comptime Wisp.browser) {
+        const ext = tidy.old.tab(.ext);
+        const start = if (tidy.minor) ext.scan else 0;
+        for (ext.col(.idx)[start..]) |idx| {
+            if (idx != Wisp.zap) JS.release(idx);
+        }
+    }
     if (Heap.nursery != 0 and tidy.minor) return tidy.promote();
     std.log.debug(";; gc era {any}", .{tidy.new.era});
     tidy.old.v08 = .empty;
     tidy.old.pkgmap = .{};
     tidy.old.roots = .empty;
     tidy.old.pins = .{};
-
-    // Release unreachable external objects.
-    if (comptime Wisp.browser) {
-        for (tidy.old.tab(.ext).col(.idx)) |extidx| {
-            if (extidx != Wisp.zap) {
-                JS.release(extidx);
-            }
-        }
-    }
 
     tidy.old.deinit();
     // Compaction changes frame indices. Conservatively freeze all
