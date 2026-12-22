@@ -4,6 +4,8 @@
 
 Try `zig build -Dbytecode -Doptimize=ReleaseFast` in `core`. The [VM](core/bytecode.zig) is experimental and off by default. The CLI and Wasm can use it for unlimited evaluation. Stepping, breakpoints, finite fuel and boot generation stay in source. The tape format and browser ABI are unchanged.
 
+**[Allocation pressure](benchmarks/gc/README.md) now replaces the step clock.** In a paired follow-up, the VM took 106 µs instead of 358 µs per 1,000-change summary after loading the script. It collected zero times instead of twelve per 16 jobs. A separate native experiment, `-Dnursery=1048576`, helps programs that allocate while keeping a large graph alive. The original measurements below predate both changes.
+
 ## The compiler wins most on ordinary calls
 
 Median wall time per additional job, including the guest loop and collections. Twelve randomized blocks on a Linux x86-64 Xeon, Zig 0.16.0 ReleaseFast with LLVM, stock columns, one frozen boot image. Both Wisp builds run the same programs. Lua 5.5.1 and QuickJS 2026-06-04 use arrays and ordinary returns; Wisp uses lists and the original two-prompt route search. The router clock excludes HTTP and JS. [480 samples](benchmarks/cross-language/embedded/bytecode.jsonl) · [Method and reproduction](benchmarks/cross-language/embedded/REPRODUCE.md#compare-the-register-vm)
@@ -18,21 +20,21 @@ Median wall time per additional job, including the guest loop and collections. T
 
 The harness subtracts one process running one job from another running a batch, then divides by the extra jobs. The 1,000-row VM estimates range from 185 to 776 µs. A fresh process running just that script took 3.43 ms with bytecode versus 7.09 ms with source. Startup matters, and this experiment doesn't show a win for every small function.
 
-The [source](benchmarks/cross-language/embedded/bytecode-source.jsonl) and [VM](benchmarks/cross-language/embedded/bytecode-vm.jsonl) profiles agree on function calls, continuation calls and captures across 21 checked benchmarks. TAK made 127,219 function calls and collected 14 times in both. Heap continuation allocations fell from 365,922 to **one**. The late route hit still captured eight times. It dropped from 884 to 139 heap frames, but all 27 VM entries returned to source to finish work. The profile's `evaluator_steps` counts actual source transitions, not bytecode instructions or poll charges. Inlined jets don't count as source jet dispatches.
+The [source](benchmarks/cross-language/embedded/bytecode-source.jsonl) and [VM](benchmarks/cross-language/embedded/bytecode-vm.jsonl) profiles agree on function calls, continuation calls and captures across 21 checked benchmarks. With the step clock, TAK made 127,219 function calls and collected 14 times in both. Heap continuation allocations fell from 365,922 to **one**. The late route hit still captured eight times. It dropped from 884 to 139 heap frames, but all 27 VM entries returned to source to finish work. The profile's `evaluator_steps` counts actual source transitions. Inlined jets don't count as source jet dispatches.
 
-## Collection costs more than dispatch in sustained summaries
+## The step clock spent most of a summary batch collecting
 
 On the same heap in the [dispatch harness](benchmarks/cross-language/embedded/bytecode-dispatch.jsonl), a single 1,000-row `refresh` took **136 µs** including compilation, versus **49 µs** for the hand loop. Across 16 jobs the medians were **370 µs** and **36 µs** per job. These clocks start after loading the script. The hand loop runs second, uses a native driver and never collects.
 
 Separate instrumented runs found one VM entry, no exits and one heap continuation for the entire 16-job batch. Twelve collections took a median **61%** of the batch time (59–62% across runs). Lowering three functions took about 5 µs per batch, excluding initial arena setup and entry lookup. The arena reserved 216,210 bytes including register and frame storage. Don't subtract profiled times from uninstrumented medians.
 
-The 12 ms TAK target passed. The 270 µs sustained summary and 20 µs route-hit targets did not. **Keep this opt-in.** Measure how much of each collection goes to copying the stable image versus moving live registers, and how much of routing goes to publishing and re-entering around effects.
+The first VM met the 12 ms TAK target. Allocation pressure brought the in-process summary below 270 µs. Even with the nursery, late hits still cost about 27 µs against a 20 µs target. The incremental process harness and the in-process clock answer different questions. **Keep the VM opt-in.**
 
 ## What the prototype implements
 
 The compiler walks existing function forms, including pre-expanded macros. It emits private Zig instructions and parallel exit paths, without a bytecode file, loader or independent verifier. It caches up to 64 fixed-arity closures per evaluation, indexed by function identity. Named targets stay fixed until a pair, code or function-cell write, `step!`, `load`, a browser jet or collection invalidates the cache. Free reads use the source lookup rules. Unsupported operations return to source before execution. Failed primitive guards publish the last operand as a value with the original call pending.
 
-The compiler limits applications to 16 arguments, expressions to 32 levels, and functions to 512 instructions and 128 slots. A full window (2,048 callers or 32,768 words) publishes the suspended callers and starts the already-counted callee body in source. Singleton `DO` uses the ordinary window, preserving the four visible frames per row without a specialized history log. At a periodic poll the collector forwards live registers and reachable code dependencies. Only active code survives until the next return to source. Polls use estimated source charges at calls, so exact collection points can differ.
+The compiler limits applications to 16 arguments, expressions to 32 levels, and functions to 512 instructions and 128 slots. A full window (2,048 callers or 32,768 words) publishes the suspended callers and starts the already-counted callee body in source. Singleton `DO` uses the ordinary window, preserving the four visible frames per row without a specialized history log. At callee entry the VM checks the heap allocation budget. When due, the collector forwards live registers and reachable code dependencies. Only active code survives until the next return to source.
 
 The [tests](core/step.zig) also cover collection during a parallel initializer, shared scope mutation, overflow without replay, edited code, deep recursion and fuel. Both standalone suites passed 95 of 96 tests, with the same [pre-existing suspended-error failure](benchmarks/heap/README.md). The result held in a temporary build running the normally bounded `evalString` suite without a limit. Node/WASI smoke tests covered repeated GC, 3,000 non-tail calls, bounded evaluation, two resumes and a synchronous JS import that re-entered Wisp to edit a callee. The browser UI and publication tail latency remain unverified.
 
@@ -133,7 +135,7 @@ Bound both unpublished words and the number of frames they can produce. On overf
 | Stepping and fuel | First run `once`, step-over/out, specific breakpoints and finite `limit` in source, including bounded Wasm calls. To accelerate those, attach path-specific counts of `attemptOneStep` transitions to blocks. If the budget or a mandatory GC poll falls inside a block, publish at its start and finish in source. Preserve `EXHAUSTED` ordering, including the last step. No unmetered path around a browser limit. |
 | Host and effects | Publish before prompt/binding installation, callbacks, waits, JS reentry, save, or any jet that can inspect the run. Keep the run and host handles rooted while outstanding. Never persist a native stack address or reissue a host request on resume. Existing callback lifetime problems remain separate. |
 
-Unlimited evaluation polls for collection every 100,000 source steps. That's barely more than one summary. The prototype uses [Tidy](core/tidy.zig) to move the live words directly rather than expand thousands of frames on each poll. Test any further changes under matched GC schedules before changing the trigger policy.
+The original 100,000-step interval was barely more than one summary. Unlimited evaluation now shares a byte budget across calls and evaluations. [Tidy](core/tidy.zig) moves the live words directly rather than expanding thousands of frames on each collection.
 
 ## What to take from nxtui
 

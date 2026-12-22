@@ -345,6 +345,7 @@ fn runCase(
     case: Case,
     iterations: u64,
     warmup_iterations: u64,
+    retained_pairs: usize,
 ) !void {
     if (iterations == 0) return error.InvalidIterationCount;
 
@@ -356,6 +357,13 @@ fn runCase(
     _ = try heap.load(
         "(set-symbol-function! 'print (fn (x &optional stream) x))",
     );
+    // Keep an unrelated old list alive across the timed workload. Loading
+    // the case compacts it before the clock starts.
+    const pin = if (retained_pairs != 0) blk: {
+        var list = Wisp.nil;
+        for (0..retained_pairs) |i| list = try heap.cons(@intCast(i), list);
+        break :blk try heap.newPin(list);
+    } else Wisp.nil;
     _ = try heap.load(case.setup);
 
     if (warmup_iterations > 0) {
@@ -400,6 +408,18 @@ fn runCase(
     const snapshot = Profile.stats;
     const heap_bytes_end = heap.bytesize();
 
+    if (pin != Wisp.nil) {
+        var list = heap.pins.get(Wisp.Imm.from(pin).idx) orelse return error.LostPin;
+        var n = retained_pairs;
+        while (n > 0) {
+            n -= 1;
+            const pair = try heap.row(.duo, list);
+            if (pair.car != n) return error.BadRetainedPair;
+            list = pair.cdr;
+        }
+        if (list != Wisp.nil) return error.BadRetainedPair;
+    }
+
     if (heap_metrics) {
         if (snapshot.gc_count > Profile.pauses.len) return error.TooManyPauses;
         const Tape = @import("tape.zig");
@@ -411,9 +431,9 @@ fn runCase(
             capacity += heap.tab(tag).capacity() * @sizeOf(Wisp.Row(tag));
         try writer.print("{{\"benchmark\":\"{s}\",\"iterations\":{d},\"elapsed_ns\":{d}," ++
             "\"heap_start\":{d},\"heap_end\":{d},\"reserved\":{d},\"tape\":\"{x}\"," ++
-            "\"result\":{d},\"before\":{d},\"after\":{d},\"pauses\":[", .{
-            case.name,                     iterations, elapsed,                  heap_bytes_start,        heap_bytes_end, capacity,
-            std.hash.Wyhash.hash(0, tape), result,     snapshot.gc_bytes_before, snapshot.gc_bytes_after,
+            "\"result\":{d},\"before\":{d},\"after\":{d},\"minor\":{d},\"promoted\":{d},\"pauses\":[", .{
+            case.name,                     iterations, elapsed,                  heap_bytes_start,        heap_bytes_end,       capacity,
+            std.hash.Wyhash.hash(0, tape), result,     snapshot.gc_bytes_before, snapshot.gc_bytes_after, snapshot.minor_count, snapshot.promoted_bytes,
         });
         for (Profile.pauses[0..@intCast(snapshot.gc_count)], 0..) |ns, i| {
             if (i > 0) try writer.writeByte(',');
@@ -488,6 +508,7 @@ pub fn main(init: std.process.Init) !void {
     const selection = args.next() orelse "all";
     const iteration_text = args.next();
     const warmup_text = args.next();
+    const retained_pairs = if (args.next()) |s| try std.fmt.parseInt(usize, s, 10) else 0;
 
     var stdout_buffer: [4096]u8 = undefined;
     var stdout_writer = std.Io.File.stdout().writerStreaming(
@@ -522,6 +543,7 @@ pub fn main(init: std.process.Init) !void {
                 case,
                 iterations,
                 warmup_iterations,
+                retained_pairs,
             );
             try stdout.flush();
         }

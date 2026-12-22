@@ -1,0 +1,17 @@
+--- step.zig
++++ step.zig
+@@ -1089,11 +1089,8 @@
+-    const root = @import("root");
+-    if (comptime @hasDecl(root, "reserve_survivors") and root.reserve_survivors) {
+-        inline for (Wisp.pointerTags) |tag| {
+-            try gc.new.tab(tag).list.ensureTotalCapacity(gc.new.orb, gc.old.tab(tag).scan);
+-        }
+-        try gc.new.v32.list.ensureTotalCapacity(gc.new.orb, gc.old.v32.scan);
++    inline for (Wisp.pointerTags) |tag| {
++        try gc.new.tab(tag).list.ensureTotalCapacity(gc.new.orb, gc.old.tab(tag).list.len);
+     }
++    try gc.new.v32.list.ensureTotalCapacity(gc.new.orb, gc.old.v32.list.items.len);
+     try gc.root();
+     try gc.move(&step.run.err);
+     try gc.move(&step.run.env);
+     try gc.move(&step.run.way);
