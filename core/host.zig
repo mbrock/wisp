@@ -60,7 +60,7 @@ const Slot = struct {
 // Keep identities and both halves of each wait in stable, traced storage.
 // The scheduler must stay at its init address until the heap is destroyed.
 const Root = enum(usize) { assets, entry, WAIT, DONE, FAILED, SLEEP, @"READ-ASSET" };
-const fixed = std.meta.fields(Root).len;
+const fixed = std.meta.tags(Root).len;
 heap: W.Heap,
 epoch: u64,
 names: []const []const u8,
@@ -85,14 +85,14 @@ pub fn init(self: *Host, gpa: Allocator, io: std.Io, epoch: u64, names: []const 
     _ = try h.load(@embedFile("lisp/host.wisp"));
     _ = try h.load(app);
     _ = try h.load("(when (eq? #'print %quiet-print) (set-symbol-function! 'print %print))");
-    self.roots[@intFromEnum(Root.assets)] = try h.cons(nil, nil);
-    self.roots[@intFromEnum(Root.entry)] = try h.intern("%SERVE-REQUEST", h.base);
+    self.roots[@backingInt(Root.assets)] = try h.cons(nil, nil);
+    self.roots[@backingInt(Root.entry)] = try h.intern("%SERVE-REQUEST", h.base);
     inline for (.{ Root.WAIT, Root.DONE, Root.FAILED, Root.SLEEP, Root.@"READ-ASSET" }) |key|
-        self.roots[@intFromEnum(key)] = try h.intern(@tagName(key), h.keywordPackage);
+        self.roots[@backingInt(key)] = try h.intern(@tagName(key), h.keywordPackage);
 }
 
 fn root(self: *Host, key: Root) u32 {
-    return self.roots[@intFromEnum(key)];
+    return self.roots[@backingInt(key)];
 }
 
 fn saved(self: *Host, slot: usize) *[3]u32 {
@@ -114,8 +114,9 @@ fn requestWord(h: *W.Heap, req: Request) !u32 {
 fn invoke(h: *W.Heap, fun: u32, args: []const u32) !u32 {
     if (W.tagOf(fun) != .fun) return error.BadHandler;
     var run = Step.initRun(nil);
-    var tmp = std.heap.stackFallback(4096, h.orb);
-    var step = Step{ .heap = h, .run = &run, .tmp = tmp.get(), .allow_bytecode = true };
+    var buf: [4096]u8 = undefined;
+    var tmp = std.heap.BufferFirstAllocator.init(&buf, h.orb);
+    var step = Step{ .heap = h, .run = &run, .tmp = tmp.allocator(), .allow_bytecode = true };
     try step.call(fun, try W.list(h, args), false);
     return Step.evaluate(h, &run, 0);
 }
@@ -271,5 +272,5 @@ fn snapshot(h: *W.Heap, arena: Allocator, word: u32) !Response {
     const body = if (v[2] == nil) "" else try h.v08slice(v[2]);
     if (body.len > max_response) return error.BadResponse;
     if (body.len != 0 and (v[0] == 204 or v[0] == 205 or v[0] == 304)) return error.BadResponse;
-    return .{ .status = @enumFromInt(v[0]), .headers = headers.items, .body = try arena.dupe(u8, body) };
+    return .{ .status = @fromBackingInt(@intCast(v[0])), .headers = headers.items, .body = try arena.dupe(u8, body) };
 }

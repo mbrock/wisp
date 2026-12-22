@@ -1,8 +1,8 @@
 all: core-fast web
 core-debug:; cd core && zig build
-core-fast:; cd core && zig build -Doptimize=ReleaseFast
+core-fast:; cd core && zig build -Doptimize=fast
 test:; cd core && zig build test
-bench:; cd core && zig build bench -Doptimize=ReleaseFast
+bench:; cd core && zig build bench -Doptimize=fast
 bench-sweep:; python3 benchmarks/cross-language/sweep.py
 
 .PHONY: web core dev dev-native pages bench bench-sweep
@@ -26,7 +26,7 @@ dev: web
 	  --allow-read --allow-net --allow-run --allow-env \
 	  server.js dev-server.wisp
 dev-native:
-	cd core && zig build -Doptimize=ReleaseFast -Dbytecode
+	cd core && zig build -Doptimize=fast -Dbytecode
 	cd web && ../core/zig-out/bin/wisp serve 8767 static.wisp \
 	  index.html index.js index.css service-worker.js dist/wisp.wasm=../core/zig-out/bin/wisp.wasm \
 	  lib/idom.js lib/codemirror.js lib/git.js lib/wisplang.js wisp.js wasi.js js.wisp dexp.wisp demo.wisp

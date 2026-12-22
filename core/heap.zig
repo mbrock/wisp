@@ -164,7 +164,7 @@ pub fn Col(comptime tag: Tag) type {
 fn Storage(comptime T: type, comptime rows: bool) type {
     return struct {
         const Field = std.MultiArrayList(T).Field;
-        const fields = std.meta.fields(Field);
+        const fields = std.meta.tags(Field);
 
         data: []T = &.{},
         len: usize = 0,
@@ -174,7 +174,7 @@ fn Storage(comptime T: type, comptime rows: bool) type {
         pub inline fn items(self: @This(), comptime field: Field) []u32 {
             comptime std.debug.assert(!rows and @sizeOf(T) == 4 * fields.len);
             const words: [*]u32 = @ptrCast(self.data.ptr);
-            return (words + self.data.len * @intFromEnum(field))[0..self.len];
+            return (words + self.data.len * @backingInt(field))[0..self.len];
         }
 
         pub fn ensureTotalCapacity(self: *@This(), orb: Orb, minimum: usize) !void {
@@ -183,8 +183,7 @@ fn Storage(comptime T: type, comptime rows: bool) type {
             const next = @This(){ .data = data, .len = self.len };
             if (rows) {
                 @memcpy(data[0..self.len], self.data[0..self.len]);
-            } else inline for (fields) |f| {
-                const field: Field = @enumFromInt(f.value);
+            } else inline for (fields) |field| {
                 @memcpy(next.items(field), self.items(field));
             }
             orb.free(self.data);
@@ -200,7 +199,7 @@ fn Storage(comptime T: type, comptime rows: bool) type {
         pub fn get(self: @This(), i: usize) T {
             if (rows) return self.data[0..self.len][i];
             var value: T = undefined;
-            inline for (fields) |f| @field(value, f.name) = self.items(@enumFromInt(f.value))[i];
+            inline for (fields) |f| @field(value, @tagName(f)) = self.items(f)[i];
             return value;
         }
 
@@ -208,7 +207,7 @@ fn Storage(comptime T: type, comptime rows: bool) type {
             if (rows) {
                 self.data[0..self.len][i] = value;
             } else inline for (fields) |f| {
-                self.items(@enumFromInt(f.value))[i] = @field(value, f.name);
+                self.items(f)[i] = @field(value, @tagName(f));
             }
         }
 
@@ -223,7 +222,7 @@ pub fn Tab(comptime tag: Tag) type {
     return struct {
         const This = @This();
         const options = @import("heap_options");
-        pub const rows = options.row_mask & (@as(u32, 1) << @intFromEnum(tag)) != 0;
+        pub const rows = options.row_mask & (@as(u32, 1) << @backingInt(tag)) != 0;
         const custom = rows or options.direct_columns;
 
         pub const Field = std.MultiArrayList(Row(tag)).Field;
@@ -478,11 +477,12 @@ pub const Heap = struct {
     pub fn load(heap: *Heap, str: []const u8) !u32 {
         var result = nil;
 
-        var tmp = std.heap.stackFallback(512, heap.orb);
+        var buf: [512]u8 = undefined;
+        var tmp = std.heap.BufferFirstAllocator.init(&buf, heap.orb);
         var byteread = std.Io.Reader.fixed(str);
         var sexpread = Sexp.makeReader(
             heap,
-            tmp.get(),
+            tmp.allocator(),
             &byteread,
         );
 

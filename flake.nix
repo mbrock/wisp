@@ -28,7 +28,7 @@
         devShell = packages.wisp;
         defaultPackage = packages.wisp;
         packages = rec {
-          zig = inputs.zig.packages.${system}."0.16.0";
+          zig = inputs.zig.packages.${system}."0.17.1";
 
           wisp = pkgs.callPackage ./default.nix {
             inherit wisp-version;

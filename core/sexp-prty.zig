@@ -443,11 +443,12 @@ pub fn prettyPrint(heap: *Wisp.Heap, exp: u32, max: u32) ![]const u8 {
     var arena = std.heap.ArenaAllocator.init(heap.orb);
     defer arena.deinit();
     const gpa = arena.allocator();
-    var tmp = std.heap.stackFallback(256, heap.orb);
+    var buf: [256]u8 = undefined;
+    var tmp = std.heap.BufferFirstAllocator.init(&buf, heap.orb);
 
     const doc = try pretty(
         gpa,
-        tmp.get(),
+        tmp.allocator(),
         heap,
         exp,
         0,

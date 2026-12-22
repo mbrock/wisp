@@ -89,11 +89,12 @@ const tagOf = Wisp.tagOf;
 const top = Wisp.top;
 
 pub fn once(heap: *Heap, run: *Run) !void {
-    var tmp = std.heap.stackFallback(4096, heap.orb);
+    var buf: [4096]u8 = undefined;
+    var tmp = std.heap.BufferFirstAllocator.init(&buf, heap.orb);
     var step = Step{
         .heap = heap,
         .run = run,
-        .tmp = tmp.get(),
+        .tmp = tmp.allocator(),
     };
     step.attemptOneStep() catch |e| try step.handleError(e);
 }
@@ -1036,12 +1037,13 @@ fn evaluateLoop(heap: *Heap, run: *Run, limit: u32, breakpoint: u32, allow_bytec
     try heap.roots.append(heap.orb, &stop.meta);
     defer _ = heap.roots.pop();
 
-    var tmp = std.heap.stackFallback(4096, heap.orb);
+    var buf: [4096]u8 = undefined;
+    var tmp = std.heap.BufferFirstAllocator.init(&buf, heap.orb);
 
     var step = Step{
         .heap = heap,
         .run = run,
-        .tmp = tmp.get(),
+        .tmp = tmp.allocator(),
         .allow_bytecode = allow_bytecode,
     };
 
@@ -1090,10 +1092,11 @@ pub fn collect(step: *Step, roots: ?Bytecode.Roots) anyerror!void {
     const started = if (comptime Profile.time_gc) Profile.beginGc(h.cap, h.bytesize()) else 0;
     defer Profile.leaveGc();
     var gc = try Tidy.init(h);
-    var scratch = std.heap.stackFallback(8192, h.orb);
+    var buf: [8192]u8 = undefined;
+    var scratch = std.heap.BufferFirstAllocator.init(&buf, h.orb);
     if (Heap.nursery != 0) {
         gc.minor = !h.please_tidy and h.generation.promotion_budget != 0;
-        if (gc.minor) gc.new.orb = scratch.get();
+        if (gc.minor) gc.new.orb = scratch.allocator();
     }
     if (!gc.minor) try reserveSurvivors(&gc);
     try step.moveRoots(&gc, roots);
@@ -2137,11 +2140,12 @@ test "CALL-WITH-EFFECT-HANDLER resumes after its first evaluation" {
     const again = try evalString(&heap, "'again");
     const args = try heap.cons(again, nil);
     var run = initRun(nil);
-    var tmp = std.heap.stackFallback(4096, heap.orb);
+    var buf: [4096]u8 = undefined;
+    var tmp = std.heap.BufferFirstAllocator.init(&buf, heap.orb);
     var step = Step{
         .heap = &heap,
         .run = &run,
-        .tmp = tmp.get(),
+        .tmp = tmp.allocator(),
     };
     try step.call(fun, args, false);
     const second = try evaluate(&heap, &run, 1_000_000);
@@ -2574,8 +2578,9 @@ test "segmented GET/CC is an immutable snapshot" {
     defer _ = heap.roots.pop();
     for (0..2) |_| {
         var run = initRun(nil);
-        var tmp = std.heap.stackFallback(4096, heap.orb);
-        var step = Step{ .heap = &heap, .run = &run, .tmp = tmp.get() };
+        var buf: [4096]u8 = undefined;
+        var tmp = std.heap.BufferFirstAllocator.init(&buf, heap.orb);
+        var step = Step{ .heap = &heap, .run = &run, .tmp = tmp.allocator() };
         try step.call(saved, try heap.cons(nil, nil), false);
         try expectEqual(@as(u32, 7), try evaluate(&heap, &run, 10_000));
     }
@@ -2640,8 +2645,9 @@ test "segmented images preserve captured contexts and suspended run meta" {
     try expectEqual(top, prompt.hop);
     for ([_]u32{ 7, 9 }, [_]u32{ 11, 13 }) |input, expected| {
         var resumed = initRun(nil);
-        var tmp = std.heap.stackFallback(4096, clone.orb);
-        var step = Step{ .heap = &clone, .run = &resumed, .tmp = tmp.get() };
+        var buf: [4096]u8 = undefined;
+        var tmp = std.heap.BufferFirstAllocator.init(&buf, clone.orb);
+        var step = Step{ .heap = &clone, .run = &resumed, .tmp = tmp.allocator() };
         try step.call(k, try clone.cons(input, nil), false);
         try expectEqual(expected, try evaluate(&clone, &resumed, 1000));
     }

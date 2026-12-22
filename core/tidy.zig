@@ -174,8 +174,8 @@ pub fn remembered(tidy: *Tidy) !void {
             },
             inline .duo, .ktx, .sym, .pkg, .fun, .mac, .run, .ext => |tag| {
                 const tab = h.tab(tag);
-                inline for (std.meta.fields(Col(tag))) |field|
-                    try tidy.move(tab.cell(@enumFromInt(field.value), Wisp.ref(owner)));
+                inline for (comptime std.meta.tags(Col(tag))) |field|
+                    try tidy.move(tab.cell(field, Wisp.ref(owner)));
             },
             .v08 => {},
             else => unreachable,
@@ -220,7 +220,7 @@ pub fn move(tidy: *Tidy, x: anytype) !void {
 }
 
 inline fn originalEra(tidy: *Tidy, x: u32) u32 {
-    return (x & ~@as(u32, 1)) | @intFromEnum(tidy.old.era);
+    return (x & ~@as(u32, 1)) | @backingInt(tidy.old.era);
 }
 
 // Each copied field is visited exactly once, so it can use its final era now.
@@ -251,8 +251,8 @@ fn push(tidy: *Tidy, comptime tag: Tag, x: u32) !u32 {
 
     const tab = tidy.old.tab(tag);
     if (Heap.nursery != 0 and tidy.minor and ptr.idx < tab.scan) return x;
-    const c0 = tab.cell(@enumFromInt(0), ptr.idx);
-    const c1 = tab.cell(@enumFromInt(1), ptr.idx);
+    const c0 = tab.cell(@fromBackingInt(@intCast(0)), ptr.idx);
+    const c1 = tab.cell(@fromBackingInt(@intCast(1)), ptr.idx);
 
     if (c0.* == Wisp.zap) return c1.*;
 
@@ -298,7 +298,7 @@ fn calm(tidy: *Tidy) bool {
 
 inline fn isPointer(x: u32) bool {
     const tag = x >> 27;
-    return tag >= @intFromEnum(Tag.duo) and tag <= @intFromEnum(Tag.ext);
+    return tag >= @backingInt(Tag.duo) and tag <= @backingInt(Tag.ext);
 }
 
 fn pullV32(tidy: *Tidy) !void {
@@ -330,7 +330,7 @@ fn pull(tidy: *Tidy, comptime tag: Tag) !void {
 
 fn drag(tidy: *Tidy, comptime tag: Tag, tab: *Tab(tag), i: Ptr.Idx) !void {
     inline for (comptime std.meta.fieldNames(Col(tag)), 0..) |_, j| {
-        const col: Col(tag) = @enumFromInt(j);
+        const col: Col(tag) = @fromBackingInt(@intCast(j));
         const x = tab.cell(col, i).*;
         if (isPointer(x)) {
             // Copy can grow this same table. Reacquire the cell afterwards.
@@ -344,7 +344,7 @@ test "the scan filter matches the pointer tables for every tag prefix" {
     for (0..32) |bits| {
         var expected = false;
         inline for (Wisp.pointerTags) |tag| {
-            if (@intFromEnum(@as(Tag, tag)) == bits) expected = true;
+            if (@backingInt(@as(Tag, tag)) == bits) expected = true;
         }
         const first = @as(u32, @intCast(bits)) << 27;
         try std.testing.expectEqual(expected, isPointer(first));

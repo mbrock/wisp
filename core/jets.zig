@@ -133,9 +133,7 @@ fn makeOpArray(
     const decls = std.meta.declarations(S);
     var ops: [decls.len]Op = undefined;
 
-    var i = 0;
-    inline for (decls) |decl| {
-        const name = decl.name;
+    inline for (decls, 0..) |name, i| {
         const f = @field(S, name);
         ops[i] = .{
             .txt = name,
@@ -144,7 +142,6 @@ fn makeOpArray(
             .fun = f,
             .ambient = S == Webs or ambient(name),
         };
-        i += 1;
     }
 
     return ops;

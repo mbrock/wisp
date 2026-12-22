@@ -336,7 +336,7 @@ fn vat(
                 arena,
                 @as(
                     Wisp.Col(tag),
-                    @enumFromInt(index),
+                    @fromBackingInt(@intCast(index)),
                 ),
             ),
         );
@@ -445,7 +445,7 @@ fn heapPair(
         arena,
         "era",
         "C",
-        @as(u8, @intFromEnum(heap.era)),
+        @as(u8, @backingInt(heap.era)),
     );
     count += 1;
     fields[count] = try scalar(

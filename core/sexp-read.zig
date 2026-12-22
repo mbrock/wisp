@@ -670,40 +670,44 @@ pub fn makeReader(
 }
 
 pub fn readValueFromStream(heap: *Heap, stream: anytype) !?u32 {
-    var tmp = std.heap.stackFallback(512, heap.orb);
-    var reader = makeReader(heap, tmp.get(), stream);
+    var buf: [512]u8 = undefined;
+    var tmp = std.heap.BufferFirstAllocator.init(&buf, heap.orb);
+    var reader = makeReader(heap, tmp.allocator(), stream);
     return reader.readValueOrEOF();
 }
 
 pub fn readFromStringStream(heap: *Heap, stream: u32) !?u32 {
-    var tmp = std.heap.stackFallback(512, heap.orb);
+    var buf: [512]u8 = undefined;
+    var tmp = std.heap.BufferFirstAllocator.init(&buf, heap.orb);
     var reader = makeStringStreamReader(
         heap,
-        tmp.get(),
+        tmp.allocator(),
         stream,
     );
     return reader.readValueOrEOF();
 }
 
 pub fn read(heap: *Heap, text: []const u8) !u32 {
-    var tmp = std.heap.stackFallback(512, heap.orb);
+    var buf: [512]u8 = undefined;
+    var tmp = std.heap.BufferFirstAllocator.init(&buf, heap.orb);
     var reader_state = std.Io.Reader.fixed(text);
     var reader = makeReader(
         heap,
-        tmp.get(),
+        tmp.allocator(),
         &reader_state,
     );
     return reader.readValue();
 }
 
 pub fn readMany(heap: *Heap, text: []const u8) !std.ArrayList(u32) {
-    var tmp = std.heap.stackFallback(512, heap.orb);
+    var buf: [512]u8 = undefined;
+    var tmp = std.heap.BufferFirstAllocator.init(&buf, heap.orb);
     var list: std.ArrayList(u32) = .empty;
     errdefer list.deinit(heap.orb);
     var reader_state = std.Io.Reader.fixed(text);
     var reader = makeReader(
         heap,
-        tmp.get(),
+        tmp.allocator(),
         &reader_state,
     );
 

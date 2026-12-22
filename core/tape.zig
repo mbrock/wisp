@@ -62,7 +62,7 @@ fn makeHeader(heap: *Wisp.Heap) Header {
         .v08len = @as(u32, @intCast(heap.v08.items.len)),
         .v32len = @as(u32, @intCast(heap.v32.list.items.len)),
         .tabSizes = @splat(0),
-        .era = @intFromEnum(heap.era),
+        .era = @backingInt(heap.era),
         .pkg = heap.pkg,
         .commonStrings = heap.commonStrings,
     };
@@ -111,7 +111,7 @@ pub fn write(
             comptime std.meta.fieldNames(Wisp.Row(tag)),
             0..,
         ) |_, j| {
-            const c: Wisp.Col(tag) = @enumFromInt(j);
+            const c: Wisp.Col(tag) = @fromBackingInt(@intCast(j));
             if (Wisp.Tab(tag).rows) {
                 var buf: [1024]u32 = undefined;
                 var first: usize = 0;
@@ -188,7 +188,7 @@ pub fn loadFromMemory(orb: Wisp.Orb, cap: std.Io, bytes: []const u8) !Wisp.Heap 
     var heap = Wisp.Heap{
         .orb = orb,
         .cap = cap,
-        .era = @as(Wisp.Era, @enumFromInt(header_value.era)),
+        .era = @as(Wisp.Era, @fromBackingInt(@intCast(header_value.era))),
         .pkg = header_value.pkg,
         .commonStrings = header_value.commonStrings,
         .base = 0,
@@ -219,7 +219,7 @@ pub fn loadFromMemory(orb: Wisp.Orb, cap: std.Io, bytes: []const u8) !Wisp.Heap 
         tab.list.len = cnt;
 
         inline for (comptime std.meta.fieldNames(Wisp.Row(tag)), 0..) |_, j| {
-            const c: Wisp.Col(tag) = @enumFromInt(j);
+            const c: Wisp.Col(tag) = @fromBackingInt(@intCast(j));
             if (Wisp.Tab(tag).rows) {
                 const bytes_in = try reader.take(cnt * 4);
                 const words = std.mem.bytesAsSlice(u32, bytes_in);

@@ -41,7 +41,7 @@ fn integer(x: u32) !i31 {
 }
 
 noinline fn execute(h: *W.Heap, code: []const Instruction, rows: u32, functions: [2]u32, history: [][9]u32) !u32 {
-    var r = [_]u32{ rows, 0, 0, 0, 0, W.nil, W.nil, W.nil, W.nil, 100, 1 } ++ [1]u32{W.nil} ** 5;
+    var r = [_]u32{ rows, 0, 0, 0, 0, W.nil, W.nil, W.nil, W.nil, 100, 1 } ++ @as([5]u32, @splat(W.nil));
     var pc: usize = 0;
     var depth: usize = 0;
     while (true) {
@@ -155,7 +155,7 @@ pub fn main(init: std.process.Init) !void {
         .answer = expected,
         .source_profile = if (wisp_profile) .{
             .steps = stats.evaluator_steps,
-            .frames = stats.allocations[@intFromEnum(W.Tag.ktx)],
+            .frames = stats.allocations[@backingInt(W.Tag.ktx)],
             .captures = stats.continuation_captures,
             .collections = stats.gc_count,
             .gc_ns = stats.gc_nanoseconds,

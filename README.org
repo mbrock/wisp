@@ -59,7 +59,7 @@ Wisp has:
 :CUSTOM_ID: building
 :END:
 
-Wisp currently requires Zig =0.16.0=.  The exact lower bound is
+Wisp currently requires Zig =0.17.1=.  The exact lower bound is
 also recorded in =core/build.zig.zon=.
 
 Build the optimized native CLI and WebAssembly module, then evaluate
@@ -67,7 +67,7 @@ a form directly on the host without a JavaScript runtime:
 
 #+BEGIN_SRC sh
 cd core
-zig build -Doptimize=ReleaseFast -Dbytecode
+zig build -Doptimize=fast -Dbytecode
 ./zig-out/bin/wisp eval '(+ 20 22)'
 #+END_SRC
 
@@ -174,8 +174,8 @@ case and iteration count can be selected explicitly:
 
 #+BEGIN_SRC sh
 cd core
-zig build bench -Doptimize=ReleaseFast -- call-16 25000
-zig build bench -Doptimize=ReleaseFast -- --list
+zig build bench -Doptimize=fast -- call-16 25000
+zig build bench -Doptimize=fast -- --list
 #+END_SRC
 
 The counters cover evaluator steps, calls, argument-list scans and
@@ -222,8 +222,8 @@ an explicit count still overrides it:
 
 #+BEGIN_SRC sh
 cd core
-zig build bench -Doptimize=ReleaseFast -- tak 1
-zig build bench -Doptimize=ReleaseFast -- deriv 100
+zig build bench -Doptimize=fast -- tak 1
+zig build bench -Doptimize=fast -- deriv 100
 #+END_SRC
 
 The JSON =input= field identifies the fixed program workload.
@@ -237,7 +237,7 @@ counters out and record a sufficiently long single case:
 #+BEGIN_SRC sh
 cd core
 zig build bench-build \
-  -Doptimize=ReleaseFast \
+  -Doptimize=fast \
   -Dsemantic-profile=false
 xcrun xctrace record \
   --template 'Time Profiler' \
@@ -260,7 +260,7 @@ Wasm results, and the raw measurements.  The default remains
 
 ** Bytecode experiment
 
-Run =zig build -Dbytecode -Doptimize=ReleaseFast= in =core= to try the
+Run =zig build -Dbytecode -Doptimize=fast= in =core= to try the
 [[file:BYTECODE.md][register VM]] in the CLI and Wasm.  It compiles fixed and variadic calls
 during unlimited evaluation, then reconstructs ordinary Wisp frames
 when a continuation becomes visible. Single steps, finite budgets and the default
@@ -319,7 +319,7 @@ For a native-only application, save these routes as =app.wisp=:
 #+END_SRC
 
 #+BEGIN_SRC sh
-zig build --build-file core/build.zig native -Doptimize=ReleaseFast -Dbytecode
+zig build --build-file core/build.zig native -Doptimize=fast -Dbytecode
 core/zig-out/bin/wisp serve 8767 app.wisp home=web/index.html
 #+END_SRC
 

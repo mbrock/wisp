@@ -9,7 +9,7 @@ const Table = blk: {
     var values: [word.pointerTags.len]u5 = undefined;
     for (word.pointerTags, 0..) |tag, i| {
         names[i] = @tagName(tag);
-        values[i] = @intFromEnum(@as(word.Tag, tag));
+        values[i] = @backingInt(@as(word.Tag, tag));
     }
     break :blk @Enum(u5, .exhaustive, &names, &values);
 };
@@ -17,10 +17,10 @@ const Table = blk: {
 fn heapOptions(b: *std.Build, layout: Layout, rows: []const Table) *std.Build.Step.Options {
     var mask: u32 = switch (layout) {
         .soa, .flat => 0,
-        .frames => 1 << @intFromEnum(Table.ktx),
+        .frames => 1 << @backingInt(Table.ktx),
         .aos => std.math.maxInt(u32),
     };
-    for (rows) |table| mask |= @as(u32, 1) << @intFromEnum(table);
+    for (rows) |table| mask |= @as(u32, 1) << @backingInt(table);
     const options = b.addOptions();
     options.addOption(u32, "row_mask", mask);
     options.addOption(bool, "direct_columns", layout == .flat);
@@ -295,13 +295,13 @@ pub fn build(b: *std.Build) void {
 
     const runCmd = b.addRunArtifact(exe);
     runCmd.step.dependOn(b.getInstallStep());
-    if (b.args) |args| runCmd.addArgs(args);
+    runCmd.addPassthruArgs();
 
     const runStep = b.step("run", "Run the Wisp REPL");
     runStep.dependOn(&runCmd.step);
 
     const benchmarkCmd = b.addRunArtifact(benchmark);
-    if (b.args) |args| benchmarkCmd.addArgs(args);
+    benchmarkCmd.addPassthruArgs();
 
     const benchmarkStep = b.step(
         "bench",

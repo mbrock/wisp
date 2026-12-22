@@ -2,7 +2,7 @@
 
 **Separate host calls now approach the speed of a single Wisp loop.** A late route hit took 7.40 µs instead of 33.66 µs when each match started a new evaluation. Inside one evaluation it took 6.98 µs instead of 7.01 µs. The [HTTP server](benchmarks/cross-language/embedded/README.md) compiled 748 plans instead of 162,006 in 3,000 GETs.
 
-Try `zig build -Dbytecode -Doptimize=ReleaseFast` in `core`. The [VM](core/bytecode.zig) is experimental and off by default. The CLI and Wasm can use it for unlimited evaluation. Stepping, breakpoints, finite fuel and boot generation stay in source. The tape format and browser ABI are unchanged.
+Try `zig build -Dbytecode -Doptimize=fast` in `core`. The [VM](core/bytecode.zig) is experimental and off by default. The CLI and Wasm can use it for unlimited evaluation. Stepping, breakpoints, finite fuel and boot generation stay in source. The tape format and browser ABI are unchanged.
 
 ## One compiled body handles different argument counts
 

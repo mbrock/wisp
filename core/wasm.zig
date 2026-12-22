@@ -227,16 +227,6 @@ export fn wisp_run_restart(heap: *Wisp.Heap, run: u32, exp: u32) u32 {
     return run_restart(heap, run, exp) catch Wisp.zap;
 }
 
-fn Field(comptime name: [:0]const u8, t: type) std.builtin.Type.StructField {
-    return .{
-        .name = name,
-        .type = t,
-        .default_value_ptr = null,
-        .is_comptime = false,
-        .alignment = 0,
-    };
-}
-
 fn TabDat(tag: Wisp.Tag) type {
     const n = std.meta.fieldNames(Wisp.Row(tag)).len;
     var names: [1 + n][:0]const u8 = undefined;
@@ -279,7 +269,7 @@ export fn wisp_dat_read(heap: *Wisp.Heap, dat: *Dat) void {
         tagdat.n = @as(u32, @intCast(tab.list.len));
         inline for (comptime std.meta.fieldNames(Wisp.Row(tag)), 0..) |name, i| {
             const slice = tab.list.slice();
-            @field(tagdat, name) = @intFromPtr(slice.items(@as(E, @enumFromInt(i))).ptr);
+            @field(tagdat, name) = @intFromPtr(slice.items(@as(E, @fromBackingInt(@intCast(i)))).ptr);
         }
     }
 }
@@ -337,7 +327,7 @@ export fn wisp_heap_load_tab_col(
         .len = len,
     };
 
-    return switch (@as(Wisp.Tag, @enumFromInt(tag))) {
+    return switch (@as(Wisp.Tag, @fromBackingInt(@intCast(tag)))) {
         .duo => loadColumn(.duo, params),
         .sym => loadColumn(.sym, params),
         .fun => loadColumn(.fun, params),
@@ -410,7 +400,7 @@ export fn wisp_heap_bytesize(heap: *Wisp.Heap) usize {
 }
 
 export fn wisp_heap_era(heap: *Wisp.Heap) u32 {
-    return @intFromEnum(heap.era);
+    return @backingInt(heap.era);
 }
 
 export fn wisp_heap_table_len(
@@ -481,11 +471,12 @@ export fn wisp_call(
     const funptr = heap.pins.get(pinidx) orelse return Wisp.zap;
 
     var run = Step.initRun(Wisp.nil);
-    var tmp = std.heap.stackFallback(4096, heap.orb);
+    var buf: [4096]u8 = undefined;
+    var tmp = std.heap.BufferFirstAllocator.init(&buf, heap.orb);
     var step = Step{
         .heap = heap,
         .run = &run,
-        .tmp = tmp.get(),
+        .tmp = tmp.allocator(),
     };
 
     if (step.call(funptr, argptr, false)) {} else |e| {
