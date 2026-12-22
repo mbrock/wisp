@@ -1,4 +1,27 @@
-# Wisp serves files in 0.41–0.42 ms without retaining completed requests
+# Bytecode Wisp: closures, effects and HTTP
+
+## The router allocates one closure instead of 27
+
+**Native route matching took 12–15% less time on a late hit and 20–21% less on a miss.** Each won 23 of 24 paired blocks. The largest gain was elsewhere: returning a closure over a `let` binding and mapping it over four offsets took half the time in both runs. We did not retime HTTP for this change.
+
+Medians in µs per job, first run / repeat. Each used 12 randomized blocks on one Linux Xeon core, Zig 0.16.0 ReleaseFast with LLVM, stock columns, bytecode and a 1 MiB nursery. The clock includes compilation and collection inside one evaluation, excluding process startup, setup and parsing. The middle column changes only the VM. [Run](closures-bench.jsonl) · [Repeat](closures-repeat.jsonl) · [Profiles](closures-profile.jsonl) · [Reproduce](REPRODUCE.md#measure-closures-and-lexical-scopes)
+
+| Job | Before (`c032d00`) | New VM, old library | New VM and `send!` |
+|---|---:|---:|---:|
+| Last of eight routes | 7.52 / 7.39 | 6.93 / 6.95 | **6.37 / 6.47** |
+| Reject all routes | 4.86 / 4.87 | 4.31 / 4.36 | **3.84 / 3.90** |
+| Escape a `let`, map four values | 1.187 / 1.168 | 0.601 / 0.587 | **0.592 / 0.584** |
+| Close over a parameter | 0.221 / 0.210 | 0.216 / 0.213 | 0.218 / 0.213 |
+| Immediate resume | 2.33 / 2.36 | 2.35 / 2.38 | 2.31 / 2.35 |
+| Resume through 64 additions | 10.60 / 10.57 | 10.57 / 10.60 | 10.69 / 10.44 |
+| List pipeline | 81.9 / 81.1 | 85.1 / 82.1 | 81.2 / 83.0 |
+| TAK | 3,194 / 3,224 | 3,208 / 3,156 | 3,133 / 3,168 |
+
+The [router](../../../core/lisp/repo-benchmarks.wisp) installs nine prompts. The VM can call their anonymous thunks and handlers directly, which removes 18 heap functions. Keeping the missing-tag error inside [send!](../../../core/lisp/base.wisp) removes eight fallback closures, eight parameter scopes and eight calls to `send-or-invoke`. The remaining closure is the `for-each` callback. With no intervening GC, a single hit or miss grew the heap by **1,304 → 944 → 528 bytes**. A batch of 3,200 hits collected three, two and one times respectively. Each build still made 25,600 logical captures.
+
+The [offset reader](../../../core/benchmark.zig) still creates 5,000 real closures in 5,000 jobs. Compiling captured `let` scopes removed 5,000 exits to source and reduced continuation frame allocations from 24,998 to one. Every paired block improved. The compiler already handled closures over parameters, and the control workloads show no clear general speedup. Separate profiles checked calls, searches, captures, resumes and boundaries for 22 single jobs and eight batches within each boot image.
+
+## Earlier HTTP results: 0.41–0.42 ms without retaining completed requests
 
 **p99 fell 33% and 26% in two fresh processes.** Releasing promise callbacks helped the tail. Most of the median improvement came later, when the router stopped formatting two debug records per request. The fixed server returned to exactly 79,219 logical bytes after 30,000 GETs. The simpler JavaScript handler still wins on latency.
 
@@ -61,7 +84,7 @@ Median time per additional job over 12 randomized blocks on one Linux x86-64 Xeo
 | 1,000 Git changes | 2,875 µs | 104 µs | 86.1 µs | 83.0 µs | 84.7 µs | 27.0 µs |
 | TAK | 37.8 ms | 3.28 ms | 3.28 ms | 3.28 ms | 1.91 ms | 1.22 ms |
 
-The hit still makes 209 function calls and eight logical captures. The handlers return a constant or the request, so no code can observe a snapshot. One hit went from 27 exits to zero, and from 139 heap continuation allocations to one. Even **3,200 hits** needed just one such allocation for the whole batch, versus 475,486 before. Collections fell from 29 to three. Wisp still creates 27 closures per hit. Each gets its own environment and counter even when it reuses compiled code.
+At this stage the hit made 209 function calls and eight logical captures. The handlers return a constant or the request, so no code can observe a snapshot. One hit went from 27 exits to zero, and from 139 heap continuation allocations to one. Even **3,200 hits** needed just one such allocation for the whole batch, versus 475,486 before. Collections fell from 29 to three. This version still created 27 closures per hit.
 
 The compiler also lets scalar operations read local registers directly when later operands cannot change them. That matters to the Git loop. The 1,000-row estimates span 79.8–111.6 µs in the final VM and 82.5–143.8 µs in QuickJS. Don't infer a winner from the small median difference. A fresh process including startup took 2.92 and 2.74 ms respectively.
 

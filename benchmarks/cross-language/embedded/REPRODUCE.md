@@ -4,6 +4,7 @@ Run from the Wisp repository root. To read the archived samples without any runt
 
 ```sh
 b=benchmarks/cross-language/embedded
+python3 -B "$b/effects.py" --closures
 python3 -B "$b/requests.py" --callbacks
 python3 -B "$b/requests.py" --trace
 python3 -B "$b/measure.py" --effects
@@ -19,6 +20,44 @@ cat "$b/heap.jsonl"
 ```
 
 The remaining commands replace the samples. Use Bash in a fresh checkout with full Git history. On this Linux Xeon guest I used Zig 0.16.0, GCC 14.2 for the script engines, Python 3.13.5, Deno 2.9.6 and V8 15.0.245.2. Adjust CPU affinity to suit the machine. Affinity does not isolate the VM from other tenants or control CPU frequency.
+
+## Measure closures and lexical scopes
+
+Use the same benchmark driver throughout. The first two builds share the previous library. `closures-boot.core.gz` freezes the new `send!` from `zig build boot-image -Doptimize=ReleaseFast` at `836523e`. The source interpreter checks call and capture counts on the new image. Both timing runs use the same block order with fresh processes.
+
+```bash
+set -euo pipefail
+b=benchmarks/cross-language/embedded
+d=.amp/in/orb-backup/closures
+mkdir -p "$d"
+printf 'pub const %s = false;\n' semantic_profile heap_metrics reserve_survivors > "$d/plain.zig"
+sed 's/semantic_profile = false/semantic_profile = true/' "$d/plain.zig" > "$d/profile.zig"
+for mode in before old-image new source; do
+  rev=836523e; image=closures; vm=true
+  case $mode in
+    before) rev=c032d00; image=effects ;;
+    old-image) image=effects ;;
+    source) vm=false ;;
+  esac
+  src=$d/$mode/core
+  mkdir -p "$src"
+  git archive "$rev" core | tar -x -C "$d/$mode"
+  git show 836523e:core/benchmark.zig > "$src/benchmark.zig"
+  gzip -dc "$b/$image-boot.core.gz" > "$src/boot.core"
+  printf 'pub const bytecode = %s;\npub const nursery: usize = 1048576;\npub const row_mask: u32 = 0;\npub const direct_columns = false;\n' "$vm" > "$d/$mode.zig"
+  for v in plain profile; do
+    if [[ $mode == source && $v == plain ]]; then continue; fi
+    zig build-exe -OReleaseFast -fllvm --dep build_options --dep heap_options \
+      -Mroot="$src/benchmark.zig" -Mbuild_options="$d/$v.zig" -Mheap_options="$d/$mode.zig" \
+      -femit-bin="$d/$mode-$v"
+  done
+done
+taskset -c 4 python3 -B "$b/effects.py" --closures --profiles > "$b/closures-profile.jsonl"
+for run in bench repeat; do
+  taskset -c 4 python3 -B "$b/effects.py" --closures --measure > "$b/closures-$run.jsonl"
+done
+python3 -B "$b/effects.py" --closures
+```
 
 ## Trace callbacks and slow requests
 

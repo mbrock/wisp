@@ -1,6 +1,6 @@
 # Bytecode Wisp: keep the machine you can stop
 
-**The original router now takes 7.43 µs for a late hit, down from 25.7 µs in the previous VM and 87.4 µs in source.** The bytecode is disposable. The [exit test](core/step.zig) stops during argument two, frees the compiler arena, collects, reloads a tape into a new heap and resumes twice in source. The first resume returns `(OLD 1 7 2)`. After editing the old callee and the pending third argument, the second returns `(PATCHED 1 8 42)`. The original caller ran once.
+**The original router now takes 6.37–6.47 µs for a late hit and allocates one closure instead of 27.** The bytecode is disposable. The [exit test](core/step.zig) stops during argument two, frees the compiler arena, collects, reloads a tape into a new heap and resumes twice in source. The first resume returns `(OLD 1 7 2)`. After editing the old callee and the pending third argument, the second returns `(PATCHED 1 8 42)`. The original caller ran once.
 
 Try `zig build -Dbytecode -Doptimize=ReleaseFast` in `core`. The [VM](core/bytecode.zig) is experimental and off by default. The CLI and Wasm can use it for unlimited evaluation. Stepping, breakpoints, finite fuel and boot generation stay in source. The tape format and browser ABI are unchanged.
 
@@ -10,7 +10,15 @@ The [application comparison](benchmarks/cross-language/embedded/README.md) separ
 
 `CALL-WITH-PROMPT` links a suspended caller to the previous delimiter. `SEND-WITH-DEFAULT!` searches only that chain. On a match the VM publishes the crossed segments, excluding the matching delimiter, into a normal [snapshot](core/continuation.zig). The handler runs outside the delimiter. Only a complete two-instruction handler returning a literal or its first argument can omit the snapshot. An unused parameter name alone proves nothing: `env` or another closure could expose it. On a miss, an unsupported target or an actual resume, the VM hands the evaluated operands back to source.
 
-Fresh closures share a plan by parameter and body identity. Each invocation uses the actual closure's counter and environment. Functions that create closures materialize a shared parameter scope and mirror local assignments. Creating a closure under a virtual `let` still exits. Scalar jets can read locals directly, except that `(+ x (set! x 4))` must save the old `x`. A failed guard publishes the saved prefix and the actual last operand even when those registers aren't adjacent.
+When both prompt operands are anonymous `%fn` forms with compilable parameter lists, `direct_prompt` evaluates the tag and enters the thunk plan with the current environment. The delimiter identifies the handler plan. Only publishing the delimiter to source or a crossing snapshot creates the handler object. Other calls still use the actual closure's environment and counter, even when sibling closures share a plan by parameter and body identity.
+
+## A closure can capture a `let` without leaving bytecode
+
+The compiler marks the lexical scopes around each closure. For a captured `let`, it inserts a binding after the parallel initializers. It resolves assignments **after** compiling the body so even a write before the first closure updates the shared vector. Uncaptured locals stay in registers. Publishing a continuation reuses the same vectors for all frames in a scope. Assignments through a free variable still exit before the write, so execution cannot continue with stale registers.
+
+Trimming to syntactic free variables would break `env` and later code edits. A [test](core/step.zig) edits a closure after GC to read a previously unused `hidden` binding. The [closure comparison](benchmarks/cross-language/embedded/README.md#the-router-allocates-one-closure-instead-of-27) includes a separate escaping closure workload that keeps all its bindings and runs twice as fast.
+
+Scalar jets can read locals directly, except that `(+ x (set! x 4))` must save the old `x`. A failed guard publishes the saved prefix and the actual last operand even when those registers aren't adjacent.
 
 **[Allocation pressure](benchmarks/gc/README.md) replaces the step clock.** Both native and Wasm use a 1 MiB nursery unless built with `-Dnursery=0`. The measurements immediately below predate these changes and the effect instructions.
 
