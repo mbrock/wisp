@@ -29,6 +29,10 @@ Try [[file:web/press/README.md][Wisp Press]] with =make press= (Node 24 and Zig)
 Lisp computation in your browser, approve a numbered landscape print,
 then kill the worker and recover the receipt without printing twice.
 
+Run [[file:web/agent/README.md][Fieldwork]] with =make agent= and =OPENAI_API_KEY= to investigate
+Wisp with a durable Lisp agent. Fork a question, inspect the waiting
+processes in WebAssembly, or move a draft to another host for review.
+
 Feel free to join the [[https://discord.gg/BeKtM3x687][Wisp Discord chat]] if you're interested
 in following the development work, hacking on the system, or
 chatting about Lisp, WebAssembly, and Zig.

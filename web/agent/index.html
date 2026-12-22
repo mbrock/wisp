@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Fieldwork · Wisp</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/client.mjs"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M6 8v12q0 12 14 12V16q0-8 13-8v13q0 11-13 11M6 8q14 0 14 12"/></svg>Fieldwork</a>
+    <span class="label">Wisp research desk</span>
+    <a id="new" href="/" hidden>＋ New inquiry</a>
+  </header>
+  <div id="error" role="alert" hidden></div>
+  <main hidden id="home">
+    <section class="intro">
+      <svg aria-hidden="true" id="map" viewBox="0 0 380 215"></svg>
+      <div class="label">A durable Lisp agent</div>
+      <h1>Investigate Wisp.</h1>
+      <p>Ask about the code. Follow the evidence, steer the investigation and keep a brief. Close the tab whenever you like.</p>
+    </section>
+    <form id="start">
+      <textarea id="goal" aria-label="Research question" maxlength="2000" required placeholder="What would you like to find out?"></textarea>
+      <div class="bar"><span>OpenAI · GPT-5.4 mini</span><button class="primary">Start inquiry ↗</button></div>
+    </form>
+    <p class="fine">Questions and source excerpts go to OpenAI. Each inquiry can use up to 18 model calls, plus any retries you approve.</p>
+    <div class="label">Try a question</div>
+    <div id="examples">
+      <button>Ask a scout to check engine tickets. How do they differ from the SQLite receipts in web/press/studio.mjs?</button>
+      <button>Ask me which part of Wisp I want to explore, then walk me through one example in the source.</button>
+      <button>What survives when a Wisp continuation moves from native code to WebAssembly?</button>
+    </div>
+    <section hidden id="recent"><h2>On this device</h2></section>
+  </main>
+  <main id="work" hidden>
+    <div class="heading"><span class="label" id="identity"></span><span id="status" role="status"></span></div>
+    <h1 id="question"></h1>
+    <div class="columns">
+      <section id="paper"></section>
+      <aside>
+        <h2>Transcript</h2>
+        <div id="metrics"></div>
+        <div id="log"></div>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>
