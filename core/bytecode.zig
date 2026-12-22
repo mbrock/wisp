@@ -84,10 +84,25 @@ const Plan = struct {
     par: u32,
     exp: u32,
     params: []u32,
+    required: u8,
+    positional: u8,
     boxed: bool = false,
     live: bool = false,
     code: std.ArrayList(Inst) = .empty,
     paths: std.ArrayList(Path) = .empty,
+
+    fn accepts(plan: *const Plan, arity: usize) bool {
+        return arity >= plan.required and (arity <= plan.positional or plan.positional < plan.params.len);
+    }
+
+    // Keep one register layout for all arities. Normalize before boxing,
+    // tracing or publishing a frame, while the raw operands are still live.
+    fn normalize(plan: *const Plan, h: *Heap, regs: []u32, args: []const u32) !void {
+        const supplied = @min(args.len, plan.positional);
+        @memset(regs[supplied..plan.positional], nil);
+        if (plan.positional < plan.params.len)
+            regs[plan.positional] = try W.list(h, args[supplied..]);
+    }
 };
 
 const Program = struct {
@@ -108,7 +123,7 @@ const Program = struct {
                 plan.fun = fun;
                 plan.env = f.env;
             }
-            if (plan.fun == fun) return if (plan.params.len == arity) @intCast(i) else null;
+            if (plan.fun == fun) return if (plan.accepts(arity)) @intCast(i) else null;
         }
         return p.add(fun, f, arity);
     }
@@ -119,7 +134,7 @@ const Program = struct {
         // A call site usually sees the same body with fresh bindings.
         // The index is a hint only, including after a moving collection.
         const cached = &p.plans[site.imm];
-        if (cached.exp != f.exp or cached.par != f.par or cached.params.len != arity) {
+        if (cached.exp != f.exp or cached.par != f.par or !cached.accepts(arity)) {
             const first = p.count;
             site.imm = try p.template(f, arity) orelse return null;
             if (first != p.count) try compile(p, first);
@@ -131,7 +146,7 @@ const Program = struct {
     fn template(p: *Program, f: W.Row(.fun), arity: usize) !?u8 {
         for (p.plans[0..p.count], 0..) |*plan, i| {
             if (plan.exp == f.exp and plan.par == f.par) {
-                return if (plan.params.len == arity) @intCast(i) else null;
+                return if (plan.accepts(arity)) @intCast(i) else null;
             }
         }
         return p.add(nil, f, arity);
@@ -142,14 +157,25 @@ const Program = struct {
         var pars: [max_args]u32 = undefined;
         const raw = try unpack(p.heap, f.par, &pars) orelse return null;
         var n: u8 = 0;
-        // Compile optional arguments only when every value was supplied.
-        for (pars[0..raw]) |sym| {
-            if (tag(sym) != .sym or sym == p.heap.kwd.@"&REST" or sym == p.heap.kwd.@"&BODY") return null;
-            if (sym == p.heap.kwd.@"&OPTIONAL") continue;
+        var required: ?u8 = null;
+        var rest = false;
+        for (pars[0..raw], 0..) |sym, i| {
+            if (tag(sym) != .sym) return null;
+            if (sym == p.heap.kwd.@"&REST" or sym == p.heap.kwd.@"&BODY") {
+                if (i + 2 != raw) return null;
+                rest = true;
+                continue;
+            }
+            if (sym == p.heap.kwd.@"&OPTIONAL") {
+                if (required != null or rest) return null;
+                required = n;
+                continue;
+            }
             pars[n] = sym;
             n += 1;
         }
-        if (n != arity) return null;
+        const positional = n - @as(u8, @intFromBool(rest));
+        if (arity < (required orelse positional) or (!rest and arity > positional)) return null;
         const id = p.count;
         p.plans[id] = .{
             .fun = fun,
@@ -157,6 +183,8 @@ const Program = struct {
             .par = f.par,
             .exp = f.exp,
             .params = try p.arena.dupe(u32, pars[0..n]),
+            .required = required orelse positional,
+            .positional = positional,
         };
         p.count += 1;
         return id;
@@ -781,7 +809,7 @@ fn compile(p: *Program, first: u8) !void {
 fn discardsContinuation(plan: *const Plan) bool {
     const code = plan.code.items;
     if (code.len != 2 or code[1].op != .ret) return false;
-    return code[0].op == .literal or (code[0].op == .move and code[0].a == 0);
+    return code[0].op == .literal or (code[0].op == .move and code[0].a == 0 and plan.positional != 0);
 }
 
 /// A null return means source should bind the arguments normally. Once the
@@ -811,10 +839,12 @@ pub fn enter(cache: *Cache, step: *Step, fun: u32, args: []const u32) !?Result {
     p.dynamic_templates = .empty;
     const words = p.words;
     const stack = p.stack;
-    @memcpy(words[0..args.len], args);
+    const supplied = @min(args.len, plan.positional);
+    @memcpy(words[0..supplied], args[0..supplied]);
+    try plan.normalize(h, words, args);
     var depth: usize = 0;
     var prompt_depth: u16 = 0;
-    try count(h, fun, plan.params.len);
+    try count(h, fun, args.len);
     var env = if (plan.boxed) try bindScope(h, f.env, plan.params, words) else f.env;
     var base: usize = 0;
     var pc: usize = 0;
@@ -910,7 +940,9 @@ pub fn enter(cache: *Cache, step: *Step, fun: u32, args: []const u32) !?Result {
             .call, .recur, .invoke, .prompt, .direct_prompt, .send => {
                 const caller = Frame{ .plan = plan, .pc = @intCast(pc - 1), .base = @intCast(base), .env = env };
                 var callee: u32 = undefined;
+                var arity = inst.b;
                 if (inst.op == .send) {
+                    arity = 2;
                     const transfer = try send(p, caller, depth, prompt_depth) orelse break;
                     depth = transfer.depth;
                     prompt_depth = stack[depth - 1].outer.?;
@@ -924,6 +956,7 @@ pub fn enter(cache: *Cache, step: *Step, fun: u32, args: []const u32) !?Result {
                     var next: *Plan = undefined;
                     var parent: u32 = undefined;
                     if (inst.op == .direct_prompt) {
+                        arity = 0;
                         callee = nil;
                         next = &p.plans[inst.imm];
                         parent = env;
@@ -933,7 +966,8 @@ pub fn enter(cache: *Cache, step: *Step, fun: u32, args: []const u32) !?Result {
                         callee = regs[a + @as(u8, @intFromBool(prompt))];
                         if (tag(callee) != .fun) break;
                         const closure = try h.row(.fun, callee);
-                        next = try p.dynamic(&plan.code.items[pc - 1], closure, if (prompt) 0 else inst.b - 1) orelse break;
+                        arity = if (prompt) 0 else inst.b - 1;
+                        next = try p.dynamic(&plan.code.items[pc - 1], closure, arity) orelse break;
                         parent = closure.env;
                         // Keep the tag and handler live beneath the thunk.
                         offset += if (prompt) @as(u8, 3) else 1;
@@ -956,10 +990,14 @@ pub fn enter(cache: *Cache, step: *Step, fun: u32, args: []const u32) !?Result {
                     plan = next;
                     env = parent;
                 }
-                try count(h, callee, plan.params.len);
+                if (plan.required != plan.params.len)
+                    try plan.normalize(h, words[base..], words[base..][0..arity]);
+                try count(h, callee, arity);
                 if (plan.boxed) env = try bindScope(h, env, plan.params, words[base..]);
                 pc = 0;
-                if (depth == max_frames or base + max_slots > words.len) break;
+                // The next callee may need slots beyond its supplied operands
+                // for omitted optionals before we can exit to source here.
+                if (depth == max_frames or base + max_slots + max_args > words.len) break;
                 if (h.needsCollection()) {
                     // Don't retain the source caller's last operand or
                     // environment across a long tail-recursive loop.

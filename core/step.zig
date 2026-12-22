@@ -309,25 +309,6 @@ pub fn proceed(step: *Step, x: u32) !void {
     }
 }
 
-fn scan(
-    step: *Step,
-    fun: u32,
-    exp: u32,
-    par: u32,
-    arg: u32,
-    rev: bool,
-) !void {
-    var vals = try step.scanListAlloc(arg);
-    defer vals.deinit(step.tmp);
-
-    if (rev)
-        Profile.recordListReverse(vals.items.len);
-    if (rev)
-        std.mem.reverse(u32, vals.items);
-
-    try step.scanValues(fun, exp, par, vals.items);
-}
-
 fn scanValues(
     step: *Step,
     fun: u32,
@@ -424,20 +405,19 @@ pub fn call(
             try step.oper(funptr, args, rev);
         },
 
-        .fun => {
-            if (compiled and args == nil and try step.enterCompiled(funptr, &.{})) return;
-            Profile.recordCall(.fun);
-            const fun = try step.heap.row(.fun, funptr);
-            step.run.env = fun.env;
-            try step.scan(funptr, fun.exp, fun.par, args, rev);
-            try step.heap.set(.fun, .cnt, funptr, 1 + fun.cnt);
-        },
+        .fun, .mac => {
+            var vals: std.ArrayList(u32) = if (args == nil) .empty else try step.scanListAlloc(args);
+            defer vals.deinit(step.tmp);
+            if (rev) {
+                Profile.recordListReverse(vals.items.len);
+                std.mem.reverse(u32, vals.items);
+            }
+            if (tagOf(funptr) == .fun) return step.callValues(funptr, vals.items);
 
-        .mac => {
             Profile.recordCall(.mac);
             const mac = try step.heap.row(.mac, funptr);
             step.run.env = mac.env;
-            try step.scan(funptr, mac.exp, mac.par, args, rev);
+            try step.scanValues(funptr, mac.exp, mac.par, vals.items);
             try step.heap.set(.mac, .cnt, funptr, 1 + mac.cnt);
         },
 
@@ -1986,6 +1966,36 @@ test "defun with &rest" {
         \\   (defun foo (x &rest xs) (cons x xs))
         \\   (foo 'x 1 2 3))
     );
+}
+
+test "bytecode normalizes rest and optional arguments at every entry, including prompts" {
+    var heap = try newTestHeap();
+    defer heap.deinit();
+    const worker = try evalString(&heap,
+        \\(do (defun gather (a &optional b &rest xs) (list a b xs))
+        \\    (defun relay (x) (gather x 7 8 9))
+        \\    (fn (first &body rest)
+        \\      (list rest (gather first) (relay first) (call #'gather 2 3)
+        \\            (call (fn (&rest xs) (call (fn () xs))) 4 5)
+        \\            (call-with-prompt :p (fn (&optional x) (send! :p 6))
+        \\                                (fn (&rest args) args)))))
+    );
+    var run = initRun(nil);
+    var step = Step{ .heap = &heap, .run = &run, .tmp = heap.orb };
+    var cache = Bytecode.Cache{ .arena = std.heap.ArenaAllocator.init(heap.orb) };
+    defer cache.arena.deinit();
+    try std.testing.expect(try Bytecode.enter(&cache, &step, worker, &.{}) == null);
+    heap.gc_budget = 0;
+    const result = (try Bytecode.enter(&cache, &step, worker, &.{ 1, 10, 11 })).?;
+    try std.testing.expect(!result.exited);
+    var values = try step.scanListAlloc(run.val);
+    defer values.deinit(heap.orb);
+    const text = try Sexp.printAlloc(heap.orb, &heap, try Wisp.list(&heap, values.items[0..5]));
+    defer heap.orb.free(text);
+    try expectEqualStrings("((10 11) (1 NIL NIL) (1 7 (8 9)) (2 3 NIL) (4 5))", text);
+    const handler = try heap.row(.duo, values.items[5]);
+    try expectEqual(6, handler.car);
+    try std.testing.expect(try heap.get(.duo, .car, handler.cdr) != nil);
 }
 
 test "defmacro with &rest" {
