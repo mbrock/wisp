@@ -21,10 +21,12 @@ elif '--callbacks' in sys.argv:
     PORTS = {'before': 8765, 'js': 8766, 'after': 8767, 'pins': 8768, 'bridge': 8769}
 elif '--plans' in sys.argv:
     PORTS = {'before': 8765, 'local': 8766, 'after': 8767}
+elif '--library' in sys.argv:
+    PORTS = {'before': 8765, 'core': 8766, 'router': 8767, 'after': 8768}
 elif '--trace' in sys.argv:
     PORTS = {'before': 8765, 'after': 8767}
 TRACE = ['dispatch', 'resume', 'handler', 'minor', 'full', 'pins'] if '--trace' in sys.argv else []
-BLOCKS = 80 if TRACE or '--plans' in sys.argv else 20
+BLOCKS = 80 if TRACE or '--plans' in sys.argv or '--library' in sys.argv else 20
 REPEATS = 50
 
 
@@ -64,12 +66,12 @@ def analyze(filename):
     with opener(HERE / filename, 'rt') as f:
         rows = list(csv.DictReader(f))
     assert len(rows) == BLOCKS * len(PORTS) * len(TYPES) * REPEATS
-    if '--plans' in sys.argv:
+    if '--plans' in sys.argv or '--library' in sys.argv:
         blocks = {(e, i): [] for e in PORTS for i in range(BLOCKS)}
         for r in rows:
             blocks[r['engine'], int(r['block'])].append(int(r['ns']))
         assert all(len(b) == len(TYPES) * REPEATS for b in blocks.values())
-        for control in ('before', 'local'):
+        for control in PORTS.keys() - {'after'}:
             wins = sum(median(blocks['after', i]) < median(blocks[control, i]) for i in range(BLOCKS))
             print('faster blocks vs', control, wins, 'of', BLOCKS)
     print(filename, 'server path p50_ms p95_ms p99_ms p99.9_ms max_ms')
@@ -113,6 +115,9 @@ if __name__ == '__main__':
     elif '--plans' in sys.argv:
         analyze('plans-http.csv.gz')
         analyze('plans-repeat.csv.gz')
+    elif '--library' in sys.argv:
+        analyze('library-http.csv.gz')
+        analyze('library-repeat.csv.gz')
     elif '--trace' in sys.argv:
         analyze('callbacks-trace.csv')
     else:

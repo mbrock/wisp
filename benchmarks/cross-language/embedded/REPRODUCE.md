@@ -4,6 +4,8 @@ Run from the Wisp repository root. To read the archived samples without any runt
 
 ```sh
 b=benchmarks/cross-language/embedded
+python3 -B "$b/library.py"
+python3 -B "$b/requests.py" --library
 python3 -B "$b/plans.py"
 python3 -B "$b/requests.py" --plans
 python3 -B "$b/effects.py" --closures
@@ -22,6 +24,64 @@ cat "$b/heap.jsonl"
 ```
 
 The remaining commands replace the samples. Use Bash in a fresh checkout with full Git history. On this Linux Xeon guest I used Zig 0.16.0, GCC 14.2 for the script engines, Python 3.13.5, Deno 2.9.6 and V8 15.0.245.2. Adjust CPU affinity to suit the machine. Affinity does not isolate the VM from other tenants or control CPU frequency.
+
+## Measure library and server changes
+
+Build the Wasm controls **before** changing the native driver or repairing the old `STRING-SLICE`. The old native release crashed on the new string workload, so only the native control gets the slice fix. Each version needs its own frozen boot image because the Lisp library changed. Use the `benchmark.zig` from this report for both. The `profile` runs measure one job without collection, separately from timings.
+
+```bash
+set -euo pipefail
+b=$PWD/benchmarks/cross-language/embedded
+d=$PWD/.amp/in/orb-backup/library-replay
+for name in old new; do
+  dir=$d/$name
+  mkdir -p "$dir"
+  if [[ $name == old ]]; then rev=4ef3c40; image=closures; else rev=2473b99; image=library; fi
+  git archive "$rev" core | tar -x -C "$dir"
+  gzip -dc "$b/$image-boot.core.gz" > "$dir/core/boot.core"
+  (cd "$dir/core" && zig build install -Dreuse-boot -Dbytecode -Doptimize=ReleaseFast)
+  cp core/benchmark.zig "$dir/core/"
+  if [[ $name == old ]]; then git show 95ee773:core/jets-fun.zig > "$dir/core/jets-fun.zig"; fi
+  for mode in vm source profile; do
+    vm=true; profile=false
+    if [[ $mode == source ]]; then vm=false; fi
+    if [[ $mode == profile ]]; then profile=true; fi
+    (cd "$dir/core" && zig build bench-build -Dreuse-boot -Doptimize=ReleaseFast \
+      -Dbytecode="$vm" -Dsemantic-profile="$profile" -p "$dir/$mode")
+  done
+done
+taskset -c 4 python3 -B "$b/library.py" --measure "$d/old" "$d/new" > "$b/library-native.jsonl"
+```
+
+Use an isolated machine: the development server listens on all interfaces. Keep the files served and the host scripts identical except for the router and bridge as indicated. The native `router-hit` case deliberately keeps the original linear effect search.
+
+```bash
+for pair in before:8765 core:8766 router:8767 after:8768; do
+  name=${pair%:*}; port=${pair#*:}; dir=$d/$name
+  mkdir -p "$dir/core/zig-out/bin"
+  git archive 4ef3c40 web | tar -x -C "$dir"
+  build=new; if [[ $name == before ]]; then build=old; fi
+  cp "$d/$build/core/zig-out/bin/wisp.wasm" "$dir/core/zig-out/bin/"
+  if [[ $name == router || $name == after ]]; then git show 2473b99:web/http.wisp > "$dir/web/http.wisp"; fi
+  if [[ $name == after ]]; then git show 2473b99:web/wisp.js > "$dir/web/wisp.js"; fi
+  sed -i -E "s/\(serve-http [0-9]+/(serve-http $port/" "$dir/web/dev-server.wisp"
+done
+```
+
+Start each `name` and `port` pair in its own terminal or supervised service. Restart all four processes for the second run, including the readiness GETs. The client discards one warmup block, then checks status, body and headers for 80 shuffled blocks per server and a final 404 on `after`.
+
+```bash
+(cd "$d/$name/web" && taskset -c 4 deno run --allow-read=.,../core/zig-out/bin \
+  --allow-net=0.0.0.0:$port server.js dev-server.wisp)
+```
+
+```bash
+for port in 8765 8766 8767 8768; do curl -fsS "http://127.0.0.1:$port/" | cmp - web/index.html; done
+taskset -c 6 python3 -B "$b/requests.py" --measure --library | gzip -n > "$b/library-http.csv.gz"
+# Restart, repeat the readiness requests and save the second run to library-repeat.csv.gz.
+```
+
+Stop the timed servers. Follow the [server memory instructions](#trace-callbacks-and-slow-requests) with the `after` directory above, `port=8768` and `mode=memory`. Start a fresh instrumented process without a readiness GET. Save the six JSON lines to `library-steady.jsonl`, then run both library replay commands at the top of this file.
 
 ## Measure persistent compilation
 

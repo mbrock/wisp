@@ -1,4 +1,37 @@
-# Bytecode Wisp: persistent compilation, closures, effects and HTTP
+# Bytecode Wisp: library, server and evaluator measurements
+
+## Less copying in Lisp, 19–20% lower median HTTP latency
+
+The [library](../../../core/lisp/base.wisp) still implements list construction, splitting, joining and short-circuiting in Lisp. `or` previously expanded the successful test twice, and `and` repeated a failing test. Folding eight operands from the left ran the first decisive expression **128 times**. Right-nested branches now evaluate it once. A fresh uninterned binding preserves the value of `or`, even when a captured continuation returns a different answer on each resume.
+
+Native Linux Xeon, Zig 0.16.0 ReleaseFast with LLVM, 1 MiB nursery. Medians in µs/job over 12 shuffled blocks. Each timed batch starts cold, includes compilation and GC, and checks the final result outside the timer. Bytes are logical heap growth for one job in a separate bytecode run without a collection. [Samples](library-native.jsonl) · [Replay](REPRODUCE.md#measure-library-and-server-changes)
+
+| Workload | Source µs, old → new | Bytecode µs, old → new | Bytecode speedup | Bytes, old → new |
+|---|---:|---:|---:|---:|
+| Append 32 singleton lists | 1,635 → 66.6 | 446.6 → 6.84 | **65.3×** | 135,116 → 1,224 |
+| Map, mirror, filter and count 64 items | 489 → 332 | 80.7 → 29.6 | **2.73×** | 19,124 → 2,204 |
+| Join and split 128 fields | 478 → 411 | 278 → 42.3 | **6.58×** | 129,697 → 6,261 |
+
+All six comparisons won 12/12 blocks. The append stress case exposes two problems: copying ever-longer prefixes and re-entering the variadic wrapper at every cell. The new helper recurses directly and copies each prefix once. The VM can bind `&rest`, `&body` and omitted optionals, including through `apply`. The list pipeline now exits bytecode zero times instead of 65. The 65× result applies to many short lists, not arbitrary list programs.
+
+The original release binary **crashed** on the new string workload. GDB traced the invalid read to `STRING-SLICE` growing the pool while copying from it. The native control is `4ef3c40` plus only the slice repair from `95ee773` and the common benchmark driver. The new library joins through one `string-append` and searches the original string by byte offset. It writes 513 string bytes instead of 45,117: 320 for the joined result and 193 for its fields. Splitting on an empty separator now signals `empty-separator` instead of recurring forever.
+
+The original linear router benchmark still exercises effects. Its hit fell from 6.46 to 5.92 µs, backquote expansion from 11.84 to 11.16 µs and deep resume from 10.65 to 10.05 µs. **TAK regressed 2.6%**, from 3.118 to 3.199 ms, losing 10/12 blocks despite identical allocation and call counts. These small differences don't isolate individual VM changes.
+
+## The HTTP gains came mostly from dispatch and the JS bridge
+
+Each stage adds one change to the preceding server. [First run](library-http.csv.gz) / [fresh processes](library-repeat.csv.gz): 80 shuffled blocks each, 12,000 sequential loopback GETs per stage per run. Each response includes a real file read. The client verified headers, status and body. This measures Deno 2.9.6 and Wasm with bytecode enabled, not concurrent throughput.
+
+| Cumulative stage | Median ms | p95 ms | p99 ms |
+|---|---:|---:|---:|
+| Persistent VM (`4ef3c40`) | 0.326 / 0.322 | 0.501 / 0.521 | 1.078 / 1.040 |
+| New library and VM | 0.319 / 0.312 | 0.507 / 0.522 | 1.289 / 0.992 |
+| Indexed Lisp router | 0.296 / 0.289 | 0.476 / 0.479 | 1.350 / 0.897 |
+| Streamlined JS bridge | **0.262 / 0.260** | **0.420 / 0.430** | 1.109 / 0.785 |
+
+The final build beat the original median in 153 of 160 blocks. P99 went in opposite directions, so no consistent tail improvement. The [router](../../../web/http.wisp) groups consecutive literal routes by method and path byte length at registration. It still compares strings inside a bucket. Symbolic routes split the groups to preserve installation order, and any handler can decline via `route-mismatch`. The [bridge](../../../web/wisp.js) reuses codecs and snapshots argument words once before conversion can reenter Wasm.
+
+The index and library occupy more space at rest. At six [forced collections](library-steady.jsonl) from GET 1 through 30,000 we saw **84,674 live Wisp bytes** (previously 79,355), one pin, eight JS handles and no retained output chunks. This does not bound process RSS or host allocations. The following sections record earlier experiments against their own controls.
 
 ## Reusing code across calls cut median HTTP latency by 14–16%
 

@@ -291,6 +291,36 @@ const cases = [_]Case{
         .check = .{ .dump = "66" },
     },
     .{
+        .name = "append-many",
+        .entry = "%BENCH-APPEND",
+        .arguments = "",
+        .input = "32-singleton-lists",
+        .default_iterations = 20,
+        .setup = repo_source ++
+            \\(defvar *pieces* (map (fn (x) (list x)) (%benchmark-iota 32 nil)))
+            \\(defun %bench-append (n)
+            \\  (let ((xs (apply #'append *pieces*)))
+            \\    (if (eq? n 1) (equal? xs (%benchmark-iota 32 nil))
+            \\      (%bench-append (- n 1)))))
+        ,
+        .check = .{ .dump = "t" },
+    },
+    .{
+        .name = "string-roundtrip",
+        .entry = "%BENCH-STRINGS",
+        .arguments = "",
+        .input = "128-fields",
+        .default_iterations = 100,
+        .setup = repo_source ++
+            \\(defvar *fields* (map (fn (x) (if (< x 63) "a" "bc")) (%benchmark-iota 128 nil)))
+            \\(defun %bench-strings (n)
+            \\  (let ((xs (split-string (join-strings "/" *fields*) "/")))
+            \\    (if (eq? n 1) (equal? xs *fields*)
+            \\      (%bench-strings (- n 1)))))
+        ,
+        .check = .{ .dump = "t" },
+    },
+    .{
         .name = "backquote",
         .entry = "%BENCHMARK-BACKQUOTE",
         .arguments = "",
