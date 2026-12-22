@@ -1924,6 +1924,28 @@ test "CALL-WITH-EFFECT-HANDLER reinstalls its prompt" {
     );
 }
 
+test "keeping the last resume does not retain previous effects" {
+    var heap = try newTestHeap();
+    defer heap.deinit();
+    _ = try evalString(&heap,
+        \\(do (defvar *last-resume* nil)
+        \\    (defun pulses (n)
+        \\      (if (eq? n 0) (+ 10 (send! 'pulse 0))
+        \\        (do (send! 'pulse n) (pulses (- n 1)))))
+        \\    (defun listen (n)
+        \\      (call-with-effect-handler 'pulse (fn () (pulses n))
+        \\        (fn (value resume raise)
+        \\          (if (eq? value 0) (set! *last-resume* resume) (call resume value))))))
+    );
+    _ = try evalString(&heap, "(listen 2)");
+    try Tidy.gc(&heap, &.{});
+    const short = heap.tab(.ktx).list.len;
+    _ = try evalString(&heap, "(listen 100)");
+    try Tidy.gc(&heap, &.{});
+    try expectEqual(short, heap.tab(.ktx).list.len);
+    try expectEvalHeap(&heap, "(13 19)", "(list (call *last-resume* 3) (call *last-resume* 9))");
+}
+
 test "CALL-WITH-EFFECT-HANDLER resumes after its first evaluation" {
     var heap = try newTestHeap();
     defer heap.deinit();
@@ -1970,6 +1992,14 @@ test "CALL-WITH-EFFECT-HANDLER resumes after its first evaluation" {
 }
 
 test "CALL-WITH-EFFECT-HANDLER raises into the suspended continuation" {
+    try expectEval("(inside (nope 7))",
+        \\(try
+        \\  (call-with-effect-handler 'ask
+        \\    (fn () (try (send! 'ask nil)
+        \\             (catch (error restart) (list 'inside error))))
+        \\    (fn (request resume raise) (call raise 'nope 7)))
+        \\  (catch (error restart) (list 'outside error)))
+    );
     try expectEval(
         \\(caught nope)
     ,

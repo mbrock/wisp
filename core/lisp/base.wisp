@@ -499,25 +499,33 @@
 (defun error (&rest xs)
   (send-or-invoke 'error xs #'unhandled-error))
 
+;; A delimited continuation excludes the handler's caller. If
+;; nobody inside catches the error, signal it to that caller.
 (defun nonlocal-error! (continuation &rest xs)
-  (send-to-or-invoke continuation 'error xs #'unhandled-error))
+  (send-to-or-invoke continuation 'error xs
+    (fn (errors) (apply #'error errors))))
+
+;; Build the handler outside THUNK's scope. On a deep resume
+;; that thunk closes over the previous continuation, so keeping
+;; it here would retain every earlier request.
+(defun %effect-handler (tag handler)
+  (fn (request continuation)
+    (call handler request
+      (fn (value)
+        (call-with-effect-handler
+         tag
+         (fn () (call continuation value))
+         handler))
+      (fn (&rest errors)
+        (call-with-effect-handler
+         tag
+         (fn ()
+           (apply #'nonlocal-error!
+                  (cons continuation errors)))
+         handler)))))
 
 (defun call-with-effect-handler (tag thunk handler)
-  (call-with-prompt tag thunk
-    (fn (request continuation)
-      (call handler request
-        (fn (value)
-          (call-with-effect-handler
-           tag
-           (fn () (call continuation value))
-           handler))
-        (fn (&rest errors)
-          (call-with-effect-handler
-           tag
-           (fn ()
-             (apply #'nonlocal-error!
-                    (cons continuation errors)))
-           handler))))))
+  (call-with-prompt tag thunk (%effect-handler tag handler)))
 
 (defun send! (tag &optional value)
   (send-or-invoke tag value
