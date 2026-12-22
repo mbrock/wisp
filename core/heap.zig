@@ -355,6 +355,21 @@ pub const Heap = struct {
     frozen_ktx: usize = 0,
     please_tidy: bool = false,
     inhibit_gc: bool = false,
+    allocated: usize = 0,
+    gc_budget: usize = min_budget,
+
+    const min_budget = 1024 * 1024;
+
+    pub fn resetPressure(heap: *Heap) void {
+        heap.allocated = 0;
+        // String bytes stay in place even on a full collection. Their
+        // accumulated size should not keep delaying the next collection.
+        heap.gc_budget = @max(min_budget, heap.bytesize() - heap.v08.items.len);
+    }
+
+    pub inline fn needsCollection(heap: *const Heap) bool {
+        return heap.allocated >= heap.gc_budget and !heap.inhibit_gc;
+    }
 
     pub fn fromEmbeddedCore(orb: Orb, cap: std.Io) !Heap {
         return try Tape.loadFromMemory(orb, cap, @embedFile("boot.core"));
@@ -435,7 +450,7 @@ pub const Heap = struct {
             defer _ = heap.roots.pop();
 
             result = Step.evaluate(heap, &run, 0) catch |e| {
-                try Sexp.warn("failed", heap, form);
+                try Sexp.warn("failed", heap, form_);
                 try Sexp.warn("condition", heap, run.err);
                 try Sexp.warn("context", heap, run.way);
                 return e;
@@ -496,7 +511,9 @@ pub const Heap = struct {
 
     pub fn new(heap: *Heap, comptime tag: Tag, data: Row(tag)) !u32 {
         Profile.recordAllocation(tag);
-        return try heap.tab(tag).new(heap.orb, heap.era, data);
+        const ptr = try heap.tab(tag).new(heap.orb, heap.era, data);
+        heap.allocated += @sizeOf(Row(tag));
+        return ptr;
     }
 
     pub fn copy(heap: *Heap, comptime tag: Tag, ptr: u32) !u32 {
@@ -590,6 +607,7 @@ pub const Heap = struct {
     pub fn newv08(heap: *Heap, dat: []const u8) !u32 {
         Profile.recordV08Bytes(dat.len);
         try heap.v08.appendSlice(heap.orb, dat);
+        heap.allocated += dat.len;
         return heap.new(.v08, .{
             .idx = @intCast(heap.v08.items.len - dat.len),
             .len = @intCast(dat.len),
@@ -609,6 +627,7 @@ pub const Heap = struct {
         }
 
         try heap.v32.list.appendSlice(heap.orb, dat);
+        heap.allocated += dat.len * 4;
         return heap.new(.v32, .{
             .idx = @intCast(heap.v32.list.items.len - dat.len),
             .len = @intCast(dat.len),
@@ -619,6 +638,7 @@ pub const Heap = struct {
         Profile.recordV32Words(len);
         const idx = heap.v32.list.items.len;
         try heap.v32.list.appendNTimes(heap.orb, value, len);
+        heap.allocated += len * 4;
         return heap.new(.v32, .{
             .idx = @intCast(idx),
             .len = @intCast(len),
@@ -636,6 +656,7 @@ pub const Heap = struct {
         const idx = heap.v32.list.items.len;
         heap.v32.list.appendSliceAssumeCapacity(items);
         Profile.recordV32Words(vector.len);
+        heap.allocated += vector.len * 4;
         return heap.new(.v32, .{ .idx = @intCast(idx), .len = vector.len });
     }
 

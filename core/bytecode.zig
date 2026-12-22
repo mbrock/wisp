@@ -24,7 +24,6 @@ const Op = enum {
     lookup,
     branch,
     jump,
-    charge,
     head,
     tail,
     add,
@@ -46,7 +45,6 @@ const Inst = struct {
     dst: u8 = 0,
     a: u8 = 0,
     b: u8 = 0,
-    steps: u8 = 1,
     imm: u32 = 0,
 };
 
@@ -209,7 +207,7 @@ const Compiler = struct {
     }
 
     fn escape(c: *Compiler, form: u32, path: Path) !void {
-        try c.emit(.{ .op = .exit, .imm = form, .steps = 0 }, path);
+        try c.emit(.{ .op = .exit, .imm = form }, path);
     }
 
     // dst is reserved below free. Argument slots already filled by an
@@ -240,10 +238,10 @@ const Compiler = struct {
                     const test_path = try c.extend(.{ .parent = path, .item = .{ .conditional = .{ .yes = args[1], .no = args[2] } } });
                     try c.expression(args[0], dst, free, test_path, false);
                     const branch = c.plan.code.items.len;
-                    try c.emit(.{ .op = .branch, .a = dst, .steps = 2 }, null);
+                    try c.emit(.{ .op = .branch, .a = dst }, null);
                     try c.expression(args[1], dst, free, path, tail);
                     const skip = c.plan.code.items.len;
-                    if (!tail) try c.emit(.{ .op = .jump, .steps = 0 }, null);
+                    if (!tail) try c.emit(.{ .op = .jump }, null);
                     c.plan.code.items[branch].imm = @intCast(c.plan.code.items.len);
                     try c.expression(args[2], dst, free, path, tail);
                     if (!tail) c.plan.code.items[skip].imm = @intCast(c.plan.code.items.len);
@@ -263,7 +261,7 @@ const Compiler = struct {
                     try c.emit(.{ .op = .literal, .dst = free, .imm = name[0] }, null);
                     const value_path = try c.argument(path, fun, free, 1, 2, nil);
                     try c.expression(args[1], dst, free + 1, value_path, false);
-                    try c.emit(.{ .op = .move, .dst = slot, .a = dst, .steps = 3 }, null);
+                    try c.emit(.{ .op = .move, .dst = slot, .a = dst }, null);
                 } else {
                     const target = if (tag(fun) == .fun) try c.p.target(fun, n) else null;
                     const op: Op = if (target != null)
@@ -278,19 +276,18 @@ const Compiler = struct {
                         arg_path = try c.argument(path, fun, free, done, n, rest);
                         try c.expression(arg, free + done, free + done + 1, arg_path, false);
                     }
-                    const call = Inst{ .op = op, .dst = dst, .a = free, .b = n, .imm = target orelse 0, .steps = n + 1 };
+                    const call = Inst{ .op = op, .dst = dst, .a = free, .b = n, .imm = target orelse 0 };
                     try c.emit(call, if (target != null) path else arg_path);
                     if (op == .recur) return;
                 }
             },
             else => return c.escape(x, path),
         }
-        if (tail) try c.emit(.{ .op = .ret, .a = dst, .steps = 0 }, path);
+        if (tail) try c.emit(.{ .op = .ret, .a = dst }, path);
     }
 
     fn sequence(c: *Compiler, forms: u32, args: []const u32, dst: u8, free: u8, path: Path, tail: bool) !void {
         if (args.len == 0) return c.expression(nil, dst, free, path, tail);
-        try c.emit(.{ .op = .charge, .steps = @intCast(@max(2, args.len)) }, null);
         var rest = forms;
         for (args, 0..) |arg, i| {
             rest = try c.p.heap.get(.duo, .cdr, rest);
@@ -314,7 +311,6 @@ const Compiler = struct {
             binding.* = kv[1];
         }
         const scope = Scope{ .names = names, .base = free };
-        try c.emit(.{ .op = .charge, .steps = n + 1 }, null);
         var rest = args[0];
         for (bindings[0..n], 0..) |arg, i| {
             rest = try h.get(.duo, .cdr, rest);
@@ -474,7 +470,7 @@ fn signed(x: u32) i31 {
     return @bitCast(@as(u31, @intCast(x)));
 }
 
-pub const Result = struct { steps: u32, exited: bool };
+pub const Result = struct { exited: bool };
 
 pub const Cache = struct {
     arena: std.heap.ArenaAllocator,
@@ -522,7 +518,7 @@ fn compile(p: *Program, first: u8) !void {
 
 /// A null return means source should bind the arguments normally. Once the
 /// call is counted, every return instead supplies an executable source run.
-pub fn enter(cache: *Cache, step: *Step, fun: u32, args: []const u32, progress: u32) !?Result {
+pub fn enter(cache: *Cache, step: *Step, fun: u32, args: []const u32) !?Result {
     const h = step.heap;
     const run = step.run;
     const p = try cache.get(h);
@@ -547,7 +543,6 @@ pub fn enter(cache: *Cache, step: *Step, fun: u32, args: []const u32, progress: 
     try count(h, plan);
     var base: usize = 0;
     var pc: usize = 0;
-    var steps = progress;
     // Inactive cache entries are stale after a flip. Active code remains
     // usable until we next return to the source evaluator.
     var collected = false;
@@ -555,14 +550,12 @@ pub fn enter(cache: *Cache, step: *Step, fun: u32, args: []const u32, progress: 
     while (true) {
         const inst = plan.code.items[pc];
         pc += 1;
-        steps += inst.steps;
         const regs = words[base..];
         const a = inst.a;
         switch (inst.op) {
             .literal => regs[inst.dst] = inst.imm,
             .move => regs[inst.dst] = regs[a],
             .lookup => regs[inst.dst] = try step.lookup(plan.env, inst.imm) orelse break,
-            .charge => {},
             .branch => if (regs[a] == nil) {
                 pc = inst.imm;
             },
@@ -616,17 +609,14 @@ pub fn enter(cache: *Cache, step: *Step, fun: u32, args: []const u32, progress: 
                 try count(h, plan);
                 pc = 0;
                 if (depth == max_frames or base + max_slots > words.len) break;
-                if (steps >= Step.gc_interval) {
-                    steps = 0;
-                    if (!h.inhibit_gc) {
-                        // Don't retain the source caller's last operand or
-                        // environment across a long tail-recursive loop.
-                        run.env = nil;
-                        run.exp = W.nah;
-                        run.val = W.nah;
-                        try step.collect(.{ .program = p, .plan = plan, .base = base, .depth = depth });
-                        collected = true;
-                    }
+                if (h.needsCollection()) {
+                    // Don't retain the source caller's last operand or
+                    // environment across a long tail-recursive loop.
+                    run.env = nil;
+                    run.exp = W.nah;
+                    run.val = W.nah;
+                    try step.collect(.{ .program = p, .plan = plan, .base = base, .depth = depth });
+                    collected = true;
                 }
             },
             .ret => {
@@ -642,7 +632,7 @@ pub fn enter(cache: *Cache, step: *Step, fun: u32, args: []const u32, progress: 
                     try publish(h, run, path, regs);
                     run.exp = W.nah;
                     run.val = value;
-                    return .{ .steps = steps, .exited = false };
+                    return .{ .exited = false };
                 }
                 depth -= 1;
                 const caller = stack[depth];
@@ -669,7 +659,6 @@ pub fn enter(cache: *Cache, step: *Step, fun: u32, args: []const u32, progress: 
         try frame.restore(h, run, words);
         const inst = plan.code.items[pc - 1];
         if (inst.op == .exit or inst.op == .lookup) {
-            steps -= inst.steps;
             run.exp = inst.imm;
             run.val = W.nah;
         } else {
@@ -677,8 +666,7 @@ pub fn enter(cache: *Cache, step: *Step, fun: u32, args: []const u32, progress: 
             // value, so the jet builds its usual condition without replay.
             run.exp = W.nah;
             run.val = words[base + inst.a + inst.b - 1];
-            steps -= 1;
         }
     }
-    return .{ .steps = steps, .exited = true };
+    return .{ .exited = true };
 }

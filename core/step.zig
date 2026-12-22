@@ -40,20 +40,12 @@ const Status = enum { val, exp };
 heap: *Heap,
 run: *Run,
 tmp: std.mem.Allocator,
-machine: if (compiled) ?*Machine else void = if (compiled) null else {},
-
-const Machine = struct {
-    cache: Bytecode.Cache,
-    progress: *u32,
-};
-
-pub const gc_interval = 100_000;
+cache: if (compiled) ?*Bytecode.Cache else void = if (compiled) null else {},
 
 fn enterCompiled(step: *Step, fun: u32, args: []const u32) !bool {
-    const m = step.machine orelse return false;
+    const cache = step.cache orelse return false;
     if (wtf) return false;
-    const result = try Bytecode.enter(&m.cache, step, fun, args, m.progress.*) orelse return false;
-    m.progress.* = result.steps;
+    const result = try Bytecode.enter(cache, step, fun, args) orelse return false;
     if (comptime Profile.enabled) {
         Profile.stats.bytecode_entries += 1;
         Profile.stats.bytecode_exits += @intFromBool(result.exited);
@@ -868,7 +860,7 @@ fn invokeJet(step: *Step, jet: u32, arg: u32, rev: bool) !void {
 }
 
 fn invokeJetValues(step: *Step, jet: u32, args: []u32) !void {
-    if (compiled and step.machine != null and Bytecode.invalidates(jet)) step.machine.?.cache.reset();
+    if (compiled and step.cache != null and Bytecode.invalidates(jet)) step.cache.?.reset();
     const def = Jets.jets[Wisp.Imm.from(jet).idx];
     Profile.recordCall(.jet);
     Profile.recordCallArity(args.len);
@@ -1037,19 +1029,14 @@ fn evaluateLoop(heap: *Heap, run: *Run, limit: u32, breakpoint: u32, allow_bytec
     };
 
     var i: u32 = 0;
-    var machine = Machine{
-        .cache = .{ .arena = std.heap.ArenaAllocator.init(heap.orb) },
-        .progress = &i,
-    };
-    defer if (compiled) machine.cache.arena.deinit();
-    if (compiled and allow_bytecode) step.machine = &machine;
+    var cache = Bytecode.Cache{ .arena = std.heap.ArenaAllocator.init(heap.orb) };
+    defer if (compiled) cache.arena.deinit();
+    if (compiled and allow_bytecode) step.cache = &cache;
     while (true) {
         if (limit > 0 and i >= limit) break;
 
-        const periodic = limit == 0 and i >= gc_interval;
-        if (periodic) i = 0;
-        if (!heap.inhibit_gc and (heap.please_tidy or periodic)) {
-            if (compiled) machine.cache.reset();
+        if ((heap.please_tidy and !heap.inhibit_gc) or (limit == 0 and heap.needsCollection())) {
+            if (compiled) cache.reset();
             try step.collect(null);
         }
 
@@ -1061,7 +1048,7 @@ fn evaluateLoop(heap: *Heap, run: *Run, limit: u32, breakpoint: u32, allow_bytec
 
         Profile.evaluatorStep();
         if (step.attemptOneStep() catch |e| step.handleError(e)) {
-            i += 1;
+            if (limit != 0) i += 1;
         } else |err| {
             if (run.err == nil) {
                 run.err = try heap.newv32(
@@ -1128,6 +1115,34 @@ pub fn finishTidying(step: *Step, gc: *Tidy) !void {
 
 pub fn newTestHeap() !Heap {
     return try Heap.fromEmbeddedCore(std.testing.allocator, std.testing.io);
+}
+
+test "allocation pressure spans evaluations and waits for an unbounded safe point" {
+    var heap = try newTestHeap();
+    defer heap.deinit();
+    const before = heap.bytesize();
+    const vector = try heap.newv32(&.{ 3, 4 });
+    _ = try heap.clonev32(vector);
+    _ = try heap.newv08("abc");
+    _ = try heap.cons(1, 2);
+    try expectEqual(heap.bytesize() - before, heap.allocated);
+    heap.gc_budget = heap.allocated + 12;
+    var run = initRun(17);
+    try expectEqual(17, try evaluate(&heap, &run, 0));
+    try std.testing.expect(!heap.needsCollection());
+    _ = try heap.filledv32(1, 5);
+    try std.testing.expect(heap.needsCollection());
+    run = initRun(18);
+    try expectEqual(18, try evaluate(&heap, &run, 10));
+    try std.testing.expect(heap.needsCollection());
+    heap.inhibit_gc = true;
+    run = initRun(19);
+    try expectEqual(19, try evaluate(&heap, &run, 0));
+    heap.inhibit_gc = false;
+    try std.testing.expect(heap.needsCollection());
+    run = initRun(20);
+    try expectEqual(20, try evaluate(&heap, &run, 0));
+    try expectEqual(0, heap.allocated);
 }
 
 test "step evaluates string" {
@@ -1444,7 +1459,7 @@ test "bytecode exit survives code disposal, GC, tape and two source resumes" {
         var cache = Bytecode.Cache{ .arena = std.heap.ArenaAllocator.init(heap.orb) };
         defer cache.arena.deinit();
         var step = Step{ .heap = &heap, .run = &run, .tmp = heap.orb };
-        const result = (try Bytecode.enter(&cache, &step, worker, &.{0}, 0)).?;
+        const result = (try Bytecode.enter(&cache, &step, worker, &.{0})).?;
         try std.testing.expect(result.exited);
     }
     const pending = try heap.row(.ktx, run.way);
@@ -1489,7 +1504,8 @@ test "bytecode GC forwards caller slots and exit recipes before a nested stop" {
     var cache = Bytecode.Cache{ .arena = std.heap.ArenaAllocator.init(heap.orb) };
     defer cache.arena.deinit();
     const era = heap.era;
-    const result = (try Bytecode.enter(&cache, &step, worker, &.{6}, gc_interval - 1)).?;
+    heap.gc_budget = heap.allocated + 1;
+    const result = (try Bytecode.enter(&cache, &step, worker, &.{6})).?;
     try std.testing.expect(result.exited);
     try expectEqual(era.flip(), heap.era);
     const value = try evaluate(&heap, &run, 1000);
@@ -1509,7 +1525,7 @@ test "bytecode primitive failure delivers the evaluated operands exactly once" {
     var step = Step{ .heap = &heap, .run = &run, .tmp = heap.orb };
     var cache = Bytecode.Cache{ .arena = std.heap.ArenaAllocator.init(heap.orb) };
     defer cache.arena.deinit();
-    const result = (try Bytecode.enter(&cache, &step, worker, &.{1073741822}, 0)).?;
+    const result = (try Bytecode.enter(&cache, &step, worker, &.{1073741822})).?;
     try std.testing.expect(result.exited);
     try expectEqual(@as(u32, 1), run.val);
     const pending = try heap.row(.ktx, run.way);
@@ -1535,7 +1551,7 @@ test "bytecode retains four singleton DO frames per iteration at capture" {
     for (0..3) |n| {
         var run = initRun(nil);
         var step = Step{ .heap = &heap, .run = &run, .tmp = heap.orb };
-        const result = (try Bytecode.enter(&cache, &step, worker, &.{@intCast(n)}, 0)).?;
+        const result = (try Bytecode.enter(&cache, &step, worker, &.{@intCast(n)})).?;
         try std.testing.expect(result.exited);
         var way = run.way;
         for (0..4 * n) |_| {

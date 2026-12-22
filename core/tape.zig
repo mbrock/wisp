@@ -289,6 +289,7 @@ pub fn loadFromMemory(orb: Wisp.Orb, cap: std.Io, bytes: []const u8) !Wisp.Heap 
 
     // Captured contexts in the image may share any restored frame.
     heap.freezeContinuations();
+    heap.resetPressure();
     return heap;
 }
 

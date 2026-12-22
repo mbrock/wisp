@@ -106,6 +106,7 @@ pub fn done(tidy: *Tidy) Heap {
     // Compaction changes frame indices. Conservatively freeze all
     // survivors, including frames reachable from captured contexts.
     tidy.new.freezeContinuations();
+    tidy.new.resetPressure();
     return tidy.new;
 }
 
