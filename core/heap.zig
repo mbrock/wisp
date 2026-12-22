@@ -366,7 +366,6 @@ pub const Heap = struct {
     const Generation = struct {
         remembered: std.AutoArrayHashMapUnmanaged(u32, void) = .{},
         promotion_budget: usize = 0,
-        remaining: usize = 0,
     };
 
     pub fn resetPressure(heap: *Heap) void {
@@ -382,7 +381,6 @@ pub const Heap = struct {
             }
             heap.v32.scan = @intCast(heap.v32.list.items.len);
             heap.generation.promotion_budget = heap.gc_budget;
-            heap.generation.remaining = 32;
             heap.gc_budget = nursery;
         }
     }
@@ -545,7 +543,7 @@ pub const Heap = struct {
     pub fn copy(heap: *Heap, comptime tag: Tag, ptr: u32) !u32 {
         // A shallow copy may alias an older payload. Let a full collection
         // separate the two before dividing the word buffer into generations.
-        if (nursery != 0 and tag == .v32) heap.generation.remaining = 0;
+        if (nursery != 0 and tag == .v32) heap.generation.promotion_budget = 0;
         return heap.new(tag, try heap.row(tag, ptr));
     }
 
@@ -581,7 +579,7 @@ pub const Heap = struct {
         comptime tag: Tag,
         comptime c: Col(tag),
     ) []u32 {
-        if (nursery != 0) heap.generation.remaining = 0;
+        if (nursery != 0) heap.generation.promotion_budget = 0;
         return heap.tab(tag).col(c);
     }
 
@@ -621,11 +619,7 @@ pub const Heap = struct {
         p: u32,
         v: u32,
     ) !void {
-        if (Wisp.tagOf(p) != tag)
-            try badPointerTag();
-
-        if (comptime !isCounter(tag, c)) try heap.remember(tag, p);
-        heap.tab(tag).cell(c, ref(p)).* = v;
+        (try heap.getptr(tag, c, p)).* = v;
     }
 
     pub fn put(

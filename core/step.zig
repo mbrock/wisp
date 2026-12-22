@@ -1076,8 +1076,10 @@ pub fn collect(step: *Step, roots: ?Bytecode.Roots) !void {
     const started = if (comptime Profile.time_gc) Profile.beginGc(h.cap, h.bytesize()) else 0;
     defer Profile.leaveGc();
     var gc = try Tidy.init(h);
+    var scratch = std.heap.stackFallback(8192, h.orb);
     if (Heap.nursery != 0) {
-        gc.minor = !h.please_tidy and h.generation.remaining != 0 and h.generation.promotion_budget != 0;
+        gc.minor = !h.please_tidy and h.generation.promotion_budget != 0;
+        if (gc.minor) gc.new.orb = scratch.get();
     }
     if (!gc.minor) try reserveSurvivors(&gc);
     try step.moveRoots(&gc, roots);
@@ -1200,6 +1202,30 @@ test "nursery preserves old stores, shared roots and cycles in both eras" {
         const link = (try heap.v32view(moved))[0];
         try expectEqual(24, (try heap.row(.duo, (try heap.row(.duo, link)).car)).car);
     }
+}
+
+test "nursery eventually releases old garbage even with no young survivors" {
+    if (Heap.nursery == 0) return error.SkipZigTest;
+    var heap = try newTestHeap();
+    defer heap.deinit();
+    const baseline = heap.vat.duo.list.len;
+    var run = initRun(try heap.cons(42, nil));
+    var step = Step{ .heap = &heap, .run = &run, .tmp = heap.orb };
+    try step.collect(null);
+    const era = heap.era;
+    try expectEqual(baseline + 1, heap.vat.duo.list.len);
+
+    run = initRun(0);
+    heap.generation.promotion_budget = 2;
+    for (0..2) |_| {
+        _ = try heap.cons(1, nil);
+        try step.collect(null);
+        try expectEqual(era, heap.era);
+        try expectEqual(baseline + 1, heap.vat.duo.list.len);
+    }
+    try step.collect(null);
+    try expectEqual(era.flip(), heap.era);
+    try expectEqual(baseline, heap.vat.duo.list.len);
 }
 
 test "step evaluates string" {
@@ -1562,11 +1588,12 @@ test "bytecode GC forwards caller slots and exit recipes before a nested stop" {
     defer cache.arena.deinit();
     const era = heap.era;
     heap.gc_budget = heap.allocated + 1;
+    const budget = if (Heap.nursery != 0) heap.generation.promotion_budget else 0;
     const result = (try Bytecode.enter(&cache, &step, worker, &.{6})).?;
     try std.testing.expect(result.exited);
     if (Heap.nursery != 0) {
         try expectEqual(era, heap.era);
-        try expectEqual(31, heap.generation.remaining);
+        try std.testing.expect(heap.generation.promotion_budget < budget);
     } else try expectEqual(era.flip(), heap.era);
     const value = try evaluate(&heap, &run, 1000);
     const text = try Sexp.printAlloc(heap.orb, &heap, value);
@@ -1600,12 +1627,14 @@ test "bytecode primitive failure delivers the evaluated operands exactly once" {
 test "bytecode retains four singleton DO frames per iteration at capture" {
     var heap = try newTestHeap();
     defer heap.deinit();
-    const worker = try evalString(&heap,
+    var worker = try evalString(&heap,
         \\(do (defun walk (n)
         \\      (if (eq? n 0) (get/cc)
         \\        (let* ((a n) (b a) (c b) (d c)) (walk (- d 1)))))
         \\    #'walk)
     );
+    try heap.roots.append(heap.orb, &worker);
+    defer _ = heap.roots.pop();
     var cache = Bytecode.Cache{ .arena = std.heap.ArenaAllocator.init(heap.orb) };
     defer cache.arena.deinit();
     for (0..3) |n| {

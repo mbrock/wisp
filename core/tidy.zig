@@ -136,22 +136,24 @@ fn promote(tidy: *Tidy) Heap {
         }
         dst.list.len = end;
         dst.scan = @intCast(end);
-        src.list.deinit(h.orb);
+        src.list.deinit(young.orb);
     }
     const words = &h.v32.list;
     const end = h.v32.scan + young.v32.list.items.len;
     @memcpy(words.items[h.v32.scan..end], young.v32.list.items);
     words.items.len = end;
     h.v32.scan = @intCast(end);
-    young.v32.list.deinit(h.orb);
+    young.v32.list.deinit(young.orb);
 
+    young.orb = h.orb;
     young.vat = h.vat;
     young.v32 = h.v32;
     young.era = h.era;
     young.generation = h.generation;
     young.generation.remembered.clearRetainingCapacity();
-    young.generation.remaining -= 1;
-    young.generation.promotion_budget -|= bytes;
+    // Charge at least 1/32 of allocation even when nothing survives. Dead
+    // old graphs then get collected without penalizing small nurseries.
+    young.generation.promotion_budget -|= @max(bytes, 1, h.allocated / 32);
     young.allocated = 0;
     young.gc_budget = Heap.nursery;
     young.freezeContinuations();
