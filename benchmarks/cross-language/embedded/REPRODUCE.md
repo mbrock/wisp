@@ -4,6 +4,7 @@ Run from the Wisp repository root. To read the archived samples without any runt
 
 ```sh
 b=benchmarks/cross-language/embedded
+python3 -B "$b/hosts.py"
 python3 -B "$b/measure.py" --engines
 python3 -B "$b/measure.py" --jit
 python3 -B "$b/requests.py" --engines
@@ -27,6 +28,22 @@ cat "$b/heap.jsonl"
 ```
 
 The remaining commands replace the samples. Use Bash in a fresh checkout with full Git history. On this Linux Xeon guest I used Zig 0.16.0, GCC 14.2 for the script engines, Python 3.13.5, Deno 2.9.6 and V8 15.0.245.2. Adjust CPU affinity to suit the machine. Affinity does not isolate the VM from other tenants or control CPU frequency.
+
+## Compare native and Wasm evaluation
+
+Generate `changes.txt` as in [input preparation](#prepare-the-inputs-and-engines). No Lua or QuickJS build is required. Run the [engine build below](#compare-wisp-lua-quickjs-and-v8) through the first `done` to set `b` and `d`, extract the core and build both Wasm modules. Use this report's checkout for the Wisp workloads and Deno imports. The native timing driver checks the selected compiler backend at build time.
+
+```bash
+cp "$b/host.zig" "$d/core/host.zig"
+for name in vm source; do
+  vm=true; if [[ $name == source ]]; then vm=false; fi
+  printf 'pub const bytecode = %s;\npub const nursery: usize = 1048576;\npub const row_mask: u32 = 0;\npub const direct_columns = false;\n' "$vm" > "$d/$name/options.zig"
+  zig build-exe -OReleaseFast -fllvm -lc --dep heap_options -Mroot="$d/core/host.zig" \
+    -Mheap_options="$d/$name/options.zig" -femit-bin="$d/$name/host"
+done
+taskset -c 4 python3 -B "$b/hosts.py" --measure > "$b/hosts.jsonl"
+python3 -B "$b/hosts.py"
+```
 
 ## Compare Wisp, Lua, QuickJS and V8
 
@@ -58,7 +75,7 @@ Run the HTTP comparison separately on an isolated machine. The Wisp development 
 (cd "$d/source/web" && taskset -c 4 deno run --allow-read=.,../core/zig-out/bin --allow-net=0.0.0.0:8767 server.js dev-server.wisp)
 ```
 
-Run the client from the root. Restart all three servers and repeat both commands, saving the second run to `engines-repeat.csv.gz`. Stop the servers, then run the first three replay commands above.
+Run the client from the root. Restart all three servers and repeat both commands, saving the second run to `engines-repeat.csv.gz`. Stop the servers, then replay `measure.py --engines`, `measure.py --jit` and `requests.py --engines` as above.
 
 ```bash
 for port in 8765 8766 8767; do curl -fsS "http://127.0.0.1:$port/" | cmp - web/index.html; done

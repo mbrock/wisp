@@ -1,5 +1,27 @@
 # Bytecode Wisp: library, server and evaluator measurements
 
+## Native Wisp runs the same bytecode workloads 1.52–1.82× as fast as Wasm
+
+The language comparisons below use the **optimized native CLI**. The HTTP comparisons use **Wisp compiled to WebAssembly in Deno**. Here we time the same Wisp programs and input on both, with the same number of repetitions in each pair. Native won all 90 bytecode pairs and all 90 source pairs. This measures evaluation, not HTTP latency.
+
+Median µs/job, ten shuffled blocks. Linux x86-64 Xeon, Zig 0.16.0 ReleaseFast, native LLVM and the development server's wasm32-wasi module on Deno 2.9.6 (V8 15.0). Both use the same frozen library, stock columns and 1 MiB nursery. [360 samples](hosts.jsonl) · [Reproduction](REPRODUCE.md#compare-native-and-wasm-evaluation)
+
+| Job | Native bytecode | Wasm bytecode | Wasm / native | Native source | Wasm source |
+|---|---:|---:|---:|---:|---:|
+| Indexed `/` | 2.47 | 4.51 | 1.82× | 7.60 | 12.7 |
+| Indexed `/things/alice` | 5.31 | 9.47 | 1.78× | 34.5 | 67.7 |
+| Linear hit | 5.87 | 10.2 | 1.74× | 75.6 | 148 |
+| Linear miss | 3.56 | 6.33 | 1.78× | 46.5 | 91.2 |
+| Summarize 20 Git changes | 2.36 | 3.88 | 1.65× | 47.7 | 89.9 |
+| Summarize 1,000 Git changes | 93.1 | 152 | 1.63× | 2,534 | 4,721 |
+| List pipeline | 29.6 | 48.4 | 1.64× | 318 | 648 |
+| Join and split 128 fields | 51.5 | 78.9 | 1.53× | 392 | 772 |
+| TAK | 3,511 | 5,320 | 1.52× | 36,584 | 74,798 |
+
+[hosts.py](hosts.py) sends the same setup, warmup and checked batch to [native](host.zig) and [Wasm](host.mjs). Each sample starts with a fresh Wisp heap, collects after setup, then runs a shorter warmup. The Wasm process keeps the module loaded and we discard the first pass on both hosts. The clocks surround one unbounded evaluation per batch, including the guest loop, collections and one final answer check. They exclude process and module startup, parsing and host I/O. This compares two actual builds with different allocators and code generators, not the isolated cost of an instruction or JS call.
+
+The two indexed cases run `defroute`, `%dispatch`, matching and the `:respond` prompt from the [Wisp router](../../../web/http.wisp), with the 14 file patterns from the [development server](../../../web/dev-server.wisp) and one parameter route. The test replaces file I/O with a vector write and checks the selected route or bound string. The linear cases use different patterns and inputs. The roughly 2 µs difference for `/` does **not** predict the speed of a native server: the real 266 µs Wasm GET also constructs request and response objects, crosses the JS bridge, reads the file and uses a socket.
+
 ## Wisp approaches QuickJS on Git summaries, but trails on strings and routing
 
 At `d28d519`, bytecode Wisp took **87.7 µs** to summarize 1,000 real Git changes. QuickJS took 84.2 µs, Lua 27.0 µs and V8 2.76 µs. Wisp came within 4.1% of QuickJS here, with overlapping ranges and four wins in 12 blocks. On the other six jobs Wisp lost every block to QuickJS. Lua beat Wisp by 2.65–9.85×. Direct JavaScript on V8 was fastest on every repeated job.
