@@ -4,6 +4,9 @@ Run from the Wisp repository root. To read the archived samples without any runt
 
 ```sh
 b=benchmarks/cross-language/embedded
+python3 -B "$b/measure.py" --nursery
+python3 -B "$b/requests.py" --nursery
+cat "$b/nursery-heap.jsonl"
 python3 -B "$b/measure.py"
 python3 -B "$b/evaluators.py"
 python3 -B "$b/requests.py"
@@ -12,7 +15,7 @@ cat "$b/heap.jsonl"
 
 The remaining commands replace the samples. Use Bash in a fresh checkout with full Git history. On this Linux Xeon guest I used Zig 0.16.0, GCC 14.2 for the script engines, Python 3.13.5, Deno 2.9.6 and V8 15.0.245.2. Adjust CPU affinity to suit the machine. Affinity does not isolate the VM from other tenants or control CPU frequency.
 
-## Time the scripts
+## Prepare the inputs and engines
 
 The input consists of the first 1,000 numeric file changes in the pre-study history. We exclude merges and binary records, disable rename detection, and take only the addition and deletion counts. Check the digest before timing. Script generation, including converting the numbers into source literals, happens outside the clock.
 
@@ -39,6 +42,64 @@ END
   make -C quickjs-2026-06-04 -j5 qjs
 )
 export PATH="$out/lua-5.5.1/src:$out/quickjs-2026-06-04:$PATH"
+```
+
+## Measure the default nursery
+
+Use the variables, inputs and engines above. The current comparison uses the GC study's boot image, which differs from the earlier heap study's. The builds only differ in their bytecode and nursery settings. The Node test expects the default 1 MiB nursery.
+
+```bash
+gzip -dc benchmarks/gc/raw/boot.core.gz > core/boot.core
+for mode in source vm full; do
+  flags=()
+  if [ "$mode" != source ]; then flags+=(-Dbytecode); fi
+  if [ "$mode" = full ]; then flags+=(-Dnursery=0); fi
+  (cd core && zig build install bench-build -Dreuse-boot -Doptimize=ReleaseFast \
+    "${flags[@]}" -p zig-out/bc-$mode)
+  if [ "$mode" != full ]; then
+    node core/wasm-gc.mjs core/zig-out/bc-$mode/bin/wisp.wasm
+    core/zig-out/bc-$mode/bin/wisp-bench all 1 > "$out/$mode.jsonl"
+  fi
+done
+diff <(jq -c '[.benchmark,.function_calls,.continuation_captures,.continuation_calls]' "$out/source.jsonl") \
+     <(jq -c '[.benchmark,.function_calls,.continuation_captures,.continuation_calls]' "$out/vm.jsonl")
+taskset -c 4 python3 -B "$b/measure.py" --nursery --measure > "$b/nursery.jsonl"
+```
+
+For the HTTP comparison, give each server its own copy of the same web sources and change only the listening port. Run on an isolated machine: the development server listens on all interfaces. Start the four servers in separate terminals with the same variables, or use supervised services in an orb.
+
+```bash
+for pair in vm:8765 source:8767 full:8768; do
+  mode=${pair%:*}; port=${pair#*:}; dst=$out/$mode
+  mkdir -p "$dst"/{web,core/zig-out/bin}
+  cp -r web/{lib,vendor,*.wisp,*.js,*.html} "$dst/web/"
+  sed "s/(serve-http 8765/(serve-http $port/" web/dev-server.wisp > "$dst/web/dev-server.wisp"
+  cp core/zig-out/bc-$mode/bin/wisp.wasm "$dst/core/zig-out/bin/"
+done
+```
+
+```bash
+# Run once each with mode=vm port=8765, mode=source port=8767, mode=full port=8768.
+(cd "$out/$mode/web" && taskset -c 4 deno run --allow-read=.,../core/zig-out/bin \
+  --allow-net=0.0.0.0:$port server.js dev-server.wisp)
+# JS control
+(cd web && taskset -c 4 deno run --allow-read=. --allow-net=127.0.0.1:8766 "$b/files.js")
+```
+
+```bash
+taskset -c 6 python3 -B "$b/requests.py" --nursery --measure > "$b/nursery-requests.csv"
+# Restart all four servers and check readiness with one GET / on each.
+for port in 8765 8766 8767 8768; do curl -fsS -o /dev/null "http://127.0.0.1:$port/"; done
+taskset -c 6 python3 -B "$b/requests.py" --nursery --measure > "$b/nursery-repeat.csv"
+```
+
+Stop the servers. Repeat the [diagnostic at the end](#exercise-the-real-server) with `"$out/vm/web"` instead of `"$out/base/web"` and save to `"$b/nursery-heap.jsonl"`.
+
+## Time the historical scripts
+
+For the original source measurements use the runtime at `ce9fc1d`. For the first VM comparison below use `d30299e`. The current runtime uses a different collection policy even with `-Dnursery=0`.
+
+```bash
 gzip -dc benchmarks/heap/raw/boot.core.gz > core/boot.core
 (cd core && zig build -Dreuse-boot -Doptimize=ReleaseFast -p zig-out/control)
 taskset -c 4 python3 -B "$b/measure.py" --measure > "$b/scripts.jsonl"

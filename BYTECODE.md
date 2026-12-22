@@ -1,12 +1,12 @@
 # Bytecode Wisp: keep the machine you can stop
 
-**The first automatic compiler runs the Git summary 8.5× faster and the continuation router 2.9× faster on a late hit.** Its most important property is that the bytecode is disposable. The [exit test](core/step.zig) stops during argument two, frees the compiler arena, collects, reloads a tape into a new heap and resumes twice in source. The first resume returns `(OLD 1 7 2)`. After editing the old callee and the pending third argument, the second returns `(PATCHED 1 8 42)`. The original caller ran once.
+**With the default nursery, bytecode runs the Git summary 26.7× faster than source and the continuation router 3.4× faster on a late hit.** The bytecode is disposable. The [exit test](core/step.zig) stops during argument two, frees the compiler arena, collects, reloads a tape into a new heap and resumes twice in source. The first resume returns `(OLD 1 7 2)`. After editing the old callee and the pending third argument, the second returns `(PATCHED 1 8 42)`. The original caller ran once.
 
 Try `zig build -Dbytecode -Doptimize=ReleaseFast` in `core`. The [VM](core/bytecode.zig) is experimental and off by default. The CLI and Wasm can use it for unlimited evaluation. Stepping, breakpoints, finite fuel and boot generation stay in source. The tape format and browser ABI are unchanged.
 
-**[Allocation pressure](benchmarks/gc/README.md) now replaces the step clock.** In a paired follow-up, the VM took 106 µs instead of 358 µs per 1,000-change summary after loading the script. It collected zero times instead of twelve per 16 jobs. A separate native experiment, `-Dnursery=1048576`, helps programs that allocate while keeping a large graph alive. The original measurements below predate both changes.
+**[Allocation pressure](benchmarks/gc/README.md) now replaces the step clock.** In a paired follow-up, the VM took 106 µs instead of 358 µs per 1,000-change summary after loading the script. It collected zero times instead of twelve per 16 jobs. Both native and Wasm now use a 1 MiB nursery unless built with `-Dnursery=0`. In the [current application comparison](benchmarks/cross-language/embedded/README.md), the nursery barely moved the summary but cut VM route hits from 32.6 to 25.0 µs. The original measurements below predate both changes.
 
-## The compiler wins most on ordinary calls
+## The first compiler won most on ordinary calls
 
 Median wall time per additional job, including the guest loop and collections. Twelve randomized blocks on a Linux x86-64 Xeon, Zig 0.16.0 ReleaseFast with LLVM, stock columns, one frozen boot image. Both Wisp builds run the same programs. Lua 5.5.1 and QuickJS 2026-06-04 use arrays and ordinary returns; Wisp uses lists and the original two-prompt route search. The router clock excludes HTTP and JS. [480 samples](benchmarks/cross-language/embedded/bytecode.jsonl) · [Method and reproduction](benchmarks/cross-language/embedded/REPRODUCE.md#compare-the-register-vm)
 
@@ -28,7 +28,7 @@ On the same heap in the [dispatch harness](benchmarks/cross-language/embedded/by
 
 Separate instrumented runs found one VM entry, no exits and one heap continuation for the entire 16-job batch. Twelve collections took a median **61%** of the batch time (59–62% across runs). Lowering three functions took about 5 µs per batch, excluding initial arena setup and entry lookup. The arena reserved 216,210 bytes including register and frame storage. Don't subtract profiled times from uninstrumented medians.
 
-The first VM met the 12 ms TAK target. Allocation pressure brought the in-process summary below 270 µs. Even with the nursery, late hits still cost about 27 µs against a 20 µs target. The incremental process harness and the in-process clock answer different questions. **Keep the VM opt-in.**
+The VM meets the 12 ms TAK and 270 µs Git targets in the current incremental process harness. Even with the nursery, late hits still cost about 25 µs against a 20 µs target. **Keep the VM opt-in.**
 
 ## What the prototype implements
 

@@ -11,6 +11,8 @@ HERE = Path(__file__).resolve().parent
 WEB = HERE.parents[2] / 'web'
 TYPES = {'/': 'text/html', '/index.js': 'text/javascript', '/demo.wisp': 'application/wisp'}
 PORTS = {'wisp': 8765, 'js': 8766}
+if '--nursery' in sys.argv:
+    PORTS = {'bc-vm': 8765, 'js': 8766, 'bc-source': 8767, 'bc-full': 8768}
 BLOCKS = 20
 REPEATS = 50
 
@@ -39,11 +41,11 @@ def measure():
                     writer.writerow([block, engine, path, elapsed])
 
 
-def analyze():
-    with (HERE / 'requests.csv').open() as f:
+def analyze(filename):
+    with (HERE / filename).open() as f:
         rows = list(csv.DictReader(f))
     assert len(rows) == BLOCKS * len(PORTS) * len(TYPES) * REPEATS
-    print('server path p50_ms p95_ms p99_ms max_ms')
+    print(filename, 'server path p50_ms p95_ms p99_ms max_ms')
     for engine in PORTS:
         for path in [*TYPES, 'all']:
             times = sorted(int(r['ns']) / 1e6 for r in rows if r['engine'] == engine and path in (r['path'], 'all'))
@@ -52,7 +54,10 @@ def analyze():
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] == ['--measure']:
+    if '--measure' in sys.argv:
         measure()
+    elif '--nursery' in sys.argv:
+        analyze('nursery-requests.csv')
+        analyze('nursery-repeat.csv')
     else:
-        analyze()
+        analyze('requests.csv')
