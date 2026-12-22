@@ -4,6 +4,9 @@ Run from the Wisp repository root. To read the archived samples without any runt
 
 ```sh
 b=benchmarks/cross-language/embedded
+python3 -B "$b/measure.py" --engines
+python3 -B "$b/measure.py" --jit
+python3 -B "$b/requests.py" --engines
 python3 -B "$b/library.py"
 python3 -B "$b/requests.py" --library
 python3 -B "$b/plans.py"
@@ -24,6 +27,43 @@ cat "$b/heap.jsonl"
 ```
 
 The remaining commands replace the samples. Use Bash in a fresh checkout with full Git history. On this Linux Xeon guest I used Zig 0.16.0, GCC 14.2 for the script engines, Python 3.13.5, Deno 2.9.6 and V8 15.0.245.2. Adjust CPU affinity to suit the machine. Affinity does not isolate the VM from other tenants or control CPU frequency.
+
+## Compare Wisp, Lua, QuickJS and V8
+
+First [prepare the inputs and engines](#prepare-the-inputs-and-engines), including the `PATH` export. Run from the checkout containing this report. Both Wisp builds use the same frozen image. `plain` runs the ordinary-return search on the bytecode build. The V8 control uses the same generated file for both invocations, changing only `--v8-flags=--jitless`.
+
+```bash
+set -euo pipefail
+b=$PWD/benchmarks/cross-language/embedded
+d=$PWD/.amp/in/orb-backup/engines
+mkdir -p "$d"
+git archive d28d519 core web | tar -x -C "$d"
+gzip -dc "$b/library-boot.core.gz" > "$d/core/boot.core"
+for name in vm source; do
+  vm=true; if [[ $name == source ]]; then vm=false; fi
+  zig build --build-file "$d/core/build.zig" install -Dreuse-boot -Dbytecode="$vm" \
+    -Doptimize=ReleaseFast -p "$d/$name/core/zig-out"
+  cp -r "$d/web" "$d/$name/"
+done
+sed -i 's/(serve-http 8765/(serve-http 8767/' "$d/source/web/dev-server.wisp"
+taskset -c 4 python3 -B "$b/measure.py" --measure --engines > "$b/engines.jsonl"
+taskset -c 4 python3 -B "$b/measure.py" --measure --jit > "$b/engines-jit.jsonl"
+```
+
+Run the HTTP comparison separately on an isolated machine. The Wisp development server listens on all interfaces. Start these three commands in separate terminals or supervised services, setting `b` and `d` as above. Deno must be able to read the same files in all three web directories.
+
+```bash
+(cd "$d/vm/web" && taskset -c 4 deno run --allow-read=.,../core/zig-out/bin --allow-net=0.0.0.0:8765 server.js dev-server.wisp)
+(cd "$d/web" && taskset -c 4 deno run --allow-read=. --allow-net=127.0.0.1:8766 "$b/files.js")
+(cd "$d/source/web" && taskset -c 4 deno run --allow-read=.,../core/zig-out/bin --allow-net=0.0.0.0:8767 server.js dev-server.wisp)
+```
+
+Run the client from the root. Restart all three servers and repeat both commands, saving the second run to `engines-repeat.csv.gz`. Stop the servers, then run the first three replay commands above.
+
+```bash
+for port in 8765 8766 8767; do curl -fsS "http://127.0.0.1:$port/" | cmp - web/index.html; done
+taskset -c 6 python3 -B "$b/requests.py" --measure --engines | gzip -n > "$b/engines-http.csv.gz"
+```
 
 ## Measure library and server changes
 

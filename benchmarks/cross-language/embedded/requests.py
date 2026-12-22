@@ -23,10 +23,13 @@ elif '--plans' in sys.argv:
     PORTS = {'before': 8765, 'local': 8766, 'after': 8767}
 elif '--library' in sys.argv:
     PORTS = {'before': 8765, 'core': 8766, 'router': 8767, 'after': 8768}
+elif '--engines' in sys.argv:
+    PORTS = {'vm': 8765, 'js': 8766, 'source': 8767}
 elif '--trace' in sys.argv:
     PORTS = {'before': 8765, 'after': 8767}
 TRACE = ['dispatch', 'resume', 'handler', 'minor', 'full', 'pins'] if '--trace' in sys.argv else []
-BLOCKS = 80 if TRACE or '--plans' in sys.argv or '--library' in sys.argv else 20
+PAIRED = any(flag in sys.argv for flag in ('--plans', '--library', '--engines'))
+BLOCKS = 80 if TRACE or PAIRED else 20
 REPEATS = 50
 
 
@@ -54,8 +57,9 @@ def measure():
                     trace = response.getheader('x-trace').split(',') if TRACE else []
                     assert len(trace) == len(TRACE)
                     writer.writerow([block, engine, path, elapsed, *trace])
-    if not TRACE and ('bc-fx-route' in clients or 'after' in clients):
-        client = clients.get('after') or clients['bc-fx-route']
+    for name, client in clients.items():
+        if TRACE or ('--engines' not in sys.argv and name not in ('after', 'bc-fx-route')):
+            continue
         client.request('GET', '/nonexistent')
         response = client.getresponse()
         assert response.status == 404 and response.read() == b'no route'
@@ -66,14 +70,15 @@ def analyze(filename):
     with opener(HERE / filename, 'rt') as f:
         rows = list(csv.DictReader(f))
     assert len(rows) == BLOCKS * len(PORTS) * len(TYPES) * REPEATS
-    if '--plans' in sys.argv or '--library' in sys.argv:
+    if PAIRED:
         blocks = {(e, i): [] for e in PORTS for i in range(BLOCKS)}
         for r in rows:
             blocks[r['engine'], int(r['block'])].append(int(r['ns']))
         assert all(len(b) == len(TYPES) * REPEATS for b in blocks.values())
-        for control in PORTS.keys() - {'after'}:
-            wins = sum(median(blocks['after', i]) < median(blocks[control, i]) for i in range(BLOCKS))
-            print('faster blocks vs', control, wins, 'of', BLOCKS)
+        target = 'vm' if '--engines' in sys.argv else 'after'
+        for control in PORTS.keys() - {target}:
+            wins = sum(median(blocks[target, i]) < median(blocks[control, i]) for i in range(BLOCKS))
+            print(target, 'faster blocks vs', control, wins, 'of', BLOCKS)
     print(filename, 'server path p50_ms p95_ms p99_ms p99.9_ms max_ms')
     for engine in PORTS:
         for path in [*TYPES, 'all']:
@@ -118,6 +123,9 @@ if __name__ == '__main__':
     elif '--library' in sys.argv:
         analyze('library-http.csv.gz')
         analyze('library-repeat.csv.gz')
+    elif '--engines' in sys.argv:
+        analyze('engines-http.csv.gz')
+        analyze('engines-repeat.csv.gz')
     elif '--trace' in sys.argv:
         analyze('callbacks-trace.csv')
     else:

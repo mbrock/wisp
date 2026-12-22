@@ -1,5 +1,45 @@
 # Bytecode Wisp: library, server and evaluator measurements
 
+## Wisp approaches QuickJS on Git summaries, but trails on strings and routing
+
+At `d28d519`, bytecode Wisp took **87.7 µs** to summarize 1,000 real Git changes. QuickJS took 84.2 µs, Lua 27.0 µs and V8 2.76 µs. Wisp came within 4.1% of QuickJS here, with overlapping ranges and four wins in 12 blocks. On the other six jobs Wisp lost every block to QuickJS. Lua beat Wisp by 2.65–9.85×. Direct JavaScript on V8 was fastest on every repeated job.
+
+Median **µs per additional job**, including the guest loop, compilation during the batch and collections. Lower is better. Linux x86-64 Xeon, Zig 0.16.0 ReleaseFast with [LLVM](../../heap/README.md), stock columns, 1 MiB nursery, same frozen boot image for both Wisp builds. Bytecode is opt-in. Lua is PUC Lua 5.5.1. QuickJS 2026-06-04 and Deno 2.9.6 (V8 15.0) run the same JS workload functions. [888 checked processes](engines.jsonl) · [Reproduction](REPRODUCE.md#compare-wisp-lua-quickjs-and-v8)
+
+| Repeated job | Wisp source | Wisp bytecode | Lua | QuickJS | JS on V8 |
+|---|---:|---:|---:|---:|---:|
+| Summarize 20 Git changes | 49.0 | 2.35 | 0.617 | 1.89 | 0.068 |
+| Summarize 1,000 Git changes | 2,711 | 87.7 | 27.0 | 84.2 | 2.76 |
+| Map, mirror, filter and count 64 items | 330 | 28.9 | 7.12 | 16.0 | 1.02 |
+| Join and split 128 fields | 398 | 48.5 | 18.3 | 7.47 | 4.69 |
+| Match last of eight routes | 76.4 | 5.86 | 0.595 | 1.05 | 0.061 |
+| Reject all eight routes | 46.4 | 3.54 | 0.428 | 0.838 | 0.027 |
+| TAK (18, 12, 6) | 37,457 | 3,414 | 1,180 | 1,905 | 217 |
+
+[measure.py](measure.py) shuffles the workload order, then shuffles each workload's single and batch processes across engines in each of 12 blocks. It subtracts the time of one job from the batch time in the same block and divides by the extra jobs. The table reports medians of those estimates with no trimming. V8 stores results in a rotating array so they escape the loop. All engines check the final output, including all 128 fields. `changes-1000` ranges were 86.1–96.3 µs in bytecode and 83.0–97.7 in QuickJS.
+
+These are application comparisons. The Git task starts with pre-parsed numeric pairs. Wisp traverses lists, Lua and JS arrays. The [list pipeline](../../../core/lisp/repo-benchmarks.wisp) uses higher-order Lisp operations, [Lua](pipeline.lua) uses loops and `table.move`, and [JS](pipeline.js) uses array methods. The [string job](fields.wisp) builds a 320-byte string and splits it again. [Lua](fields.lua) uses plain substring search and [JS](fields.js) calls `join` and `split`. These CLI batches use a different driver and iteration count than the native library experiment below.
+
+The route cases use pre-split paths and the original linear search, not the indexed HTTP server. Wisp handles mismatches with effects. Lua and JS check array lengths first and use ordinary returns. The [ordinary-return Wisp control](return.wisp) took 4.22 µs for a hit and 2.27 µs for a miss. It also changes traversal, so the difference doesn't isolate the cost of effects.
+
+**Startup reverses the V8 comparison.** Running the 1,000-row script once in a fresh process took 1.51 ms in Lua, 2.60 ms in bytecode Wisp, 2.63 ms in QuickJS, 6.91 ms in Wisp source and 17.93 ms in Deno. This includes process launch, loading the script, parsing the literals, execution, printing and exit. It measures CLI use, not an already embedded runtime.
+
+## Turning off the V8 JIT barely changes string time
+
+In a [separate 12-block control](engines-jit.jsonl), Deno ran identical scripts with and without `--v8-flags=--jitless`. Here we timed just the second half of each batch inside the process. Disabling the JIT slowed the Git loop **23.9×** (2.36 → 56.3 µs) and the late hit **16.6×** (0.050 → 0.833 µs), but join and split only **1.04×** (4.54 → 4.72 µs). The JS string workload spends little time in user-written loops. V8 keeps its built-in operations even with the JIT off. This control doesn't measure what compiling Wisp to machine code would save.
+
+## The real file server adds about 96 µs over direct JavaScript
+
+Both Wisp builds run [the development server](../../../web/dev-server.wisp) in Wasm under Deno. The [direct JS handler](files.js) uses the same host, file reads and response headers, without Wisp's live endpoints, effects or bridge. One keep-alive client checked status, headers and bytes for `/`, `/index.js` and `/demo.wisp`, plus an untimed 404. We measured 12,000 GETs per server twice in 80 shuffled blocks per run. These are loopback latencies, not concurrent throughput. We didn't run Lua or QuickJS HTTP servers. [Run](engines-http.csv.gz) · [Fresh processes](engines-repeat.csv.gz)
+
+| Server | Median ms, run / repeat | p95 ms | p99 ms |
+|---|---:|---:|---:|
+| Direct JavaScript | 0.170 / 0.171 | 0.248 / 0.261 | 0.355 / 0.375 |
+| Wisp bytecode | 0.266 / 0.266 | 0.408 / 0.431 | 0.729 / 0.747 |
+| Wisp source | 0.284 / 0.280 | 0.432 / 0.453 | 0.723 / 0.731 |
+
+Direct JS beat bytecode in all 160 blocks on median latency. Bytecode beat source in 133. Changing evaluator saved just 14–18 µs on this file-serving path. The end-to-end gap includes routing, callbacks, conversions and host work; these timings don't partition it. The slowest requests deserve separate attention: bytecode p99 was about twice the JS value and p99.9 was 7.6 ms versus about 1 ms.
+
 ## Less copying in Lisp, 19–20% lower median HTTP latency
 
 The [library](../../../core/lisp/base.wisp) still implements list construction, splitting, joining and short-circuiting in Lisp. `or` previously expanded the successful test twice, and `and` repeated a failing test. Folding eight operands from the left ran the first decisive expression **128 times**. Right-nested branches now evaluate it once. A fresh uninterned binding preserves the value of `or`, even when a captured continuation returns a different answer on each resume.
