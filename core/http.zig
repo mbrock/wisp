@@ -229,6 +229,34 @@ fn receive(req: *std.http.Server.Request, a: Allocator, deadline: i64) !Host.Req
     return .{ .method = @tagName(head.method), .path = path, .query = parts.rest(), .headers = headers.items, .body = bytes, .deadline = deadline };
 }
 
+fn check(err: posix.E) !void {
+    return switch (err) {
+        .SUCCESS => {},
+        .ADDRINUSE => error.AddressInUse,
+        .ACCES => error.AccessDenied,
+        else => posix.unexpectedErrno(err),
+    };
+}
+
+// A keep-alive client leaves the port in TIME_WAIT when we stop. Io.net can
+// only allow a restart by also setting SO_REUSEPORT, which would let two
+// servers share the port and split its connections.
+fn listen(io: Io, port: u16) !Io.net.Server {
+    const sys = posix.system;
+    const rc = sys.socket(posix.AF.INET, posix.SOCK.STREAM, 0);
+    try check(posix.errno(rc));
+    var socket = Io.net.Socket{ .handle = @intCast(rc), .address = .{ .ip4 = .loopback(port) } };
+    errdefer socket.close(io);
+    try posix.setsockopt(socket.handle, posix.SOL.SOCKET, posix.SO.REUSEADDR, std.mem.asBytes(&@as(c_int, 1)));
+    var addr = posix.sockaddr.in{ .port = std.mem.nativeToBig(u16, port), .addr = @bitCast([4]u8{ 127, 0, 0, 1 }) };
+    var len: posix.socklen_t = @sizeOf(@TypeOf(addr));
+    try check(posix.errno(sys.bind(socket.handle, @ptrCast(&addr), len)));
+    try check(posix.errno(sys.listen(socket.handle, 128)));
+    try check(posix.errno(sys.getsockname(socket.handle, @ptrCast(&addr), &len)));
+    socket.address.ip4.port = std.mem.bigToNative(u16, addr.port);
+    return .{ .socket = socket, .options = {} };
+}
+
 pub fn serve(gpa: Allocator, io: Io, port: u16, app: []const u8, assets: []const []const u8) !void {
     const names = try gpa.alloc([]const u8, assets.len);
     defer gpa.free(names);
@@ -251,8 +279,7 @@ pub fn serve(gpa: Allocator, io: Io, port: u16, app: []const u8, assets: []const
     io.random(std.mem.asBytes(&epoch));
     try host.init(gpa, io, epoch, names, app);
     defer host.heap.deinit();
-    const address = try Io.net.IpAddress.parseIp4("127.0.0.1", port);
-    var listener = try address.listen(io, .{});
+    var listener = try listen(io, port);
     defer listener.deinit(io);
     var events: [Host.capacity]*Exchange = undefined;
     var d = Driver{ .io = io, .gpa = gpa, .files = files, .inbox = .init(&events), .sockets = .init(&.{}) };

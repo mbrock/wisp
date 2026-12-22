@@ -24,7 +24,7 @@ zig build --build-file core/build.zig native test-host -Dbytecode -Doptimize=Rel
 python3 core/http-test.py
 ```
 
-Omit `-Dbytecode` for source. [Scheduler tests](core/host-test.zig) interleave requests, edit a live route, collect, reject stale completions and check request roots. The [socket test](core/http-test.py) checks concurrent service, preopened file identity, binary uploads, framing limits, timeout, saturation and shutdown. It starts and terminates its own child on a free port.
+Omit `-Dbytecode` for source. [Scheduler tests](core/host-test.zig) interleave requests, edit a live route, collect, reject stale completions and check request roots. The [socket test](core/http-test.py) checks concurrent service, preopened file identity, binary uploads, framing limits, timeout, saturation, shutdown and restart on the same port. It starts and terminates its own child on a free port.
 
 ## Design and remaining work
 

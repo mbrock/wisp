@@ -128,7 +128,10 @@ with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
     data = bytes(range(256)) * 257
     asset.write_bytes(data)
     exe = sys.argv[1] if len(sys.argv) > 1 else Path(__file__).parent / 'zig-out/bin/wisp'
-    server = subprocess.Popen([exe, 'serve', '0', app, f'asset={asset}'], stderr=subprocess.PIPE, text=True)
+    def serve(port):
+        return subprocess.Popen([exe, 'serve', port, app, f'asset={asset}'], stderr=subprocess.PIPE, text=True)
+
+    server = serve('0')
     log = []
     reader = Thread(target=log.extend, args=(server.stderr,))
     try:
@@ -137,7 +140,8 @@ with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
         assert line, 'server failed to listen'
         asset.rename(Path(tmp) / 'original')
         asset.write_bytes(b'replaced')
-        check(('127.0.0.1', int(line.rsplit(':', 1)[1])), data, stack)
+        port = line.rsplit(':', 1)[1].strip()
+        check(('127.0.0.1', int(port)), data, stack)
     finally:
         server.terminate()
         try:
@@ -148,4 +152,14 @@ with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
             raise
         reader.join()
         assert server.returncode == 0 and 'leaked' not in ''.join(log), ''.join(log[-50:])
+
+    # Clients still held connections, so the port is in TIME_WAIT. A restart
+    # must succeed, but never alongside a live server.
+    with serve(port) as again:
+        try:
+            assert 'listening' in again.stderr.readline()
+            with serve(port) as second:
+                assert 'AddressInUse' in second.communicate(timeout=4)[1]
+        finally:
+            again.terminate()
     print('native HTTP OK')
