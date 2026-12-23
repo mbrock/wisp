@@ -36,6 +36,7 @@ pages: web
 	cat web/cassette/notices.txt web/node_modules/brotli-dec-wasm/LICENSE-MIT.txt \
 	  web/node_modules/raptorq/LICENSE > web/pages/cassette/notices.txt
 	mkdir -p web/pages/essay
+	cp web/essay/cover.jpg web/pages/essay/
 	node web/essay/build.mjs
 	touch web/pages/.nojekyll
 dev: web
