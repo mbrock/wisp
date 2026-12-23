@@ -81,6 +81,13 @@ function restore(data, mode) {
   return tape;
 }
 
+export async function rawTape(file) {
+  if (file.size > 32 << 20) throw Error("Choose a tape up to 32 MiB.");
+  check(file.size >= header);
+  const tape = restore(new Uint8Array(await file.arrayBuffer()), 0);
+  return { tape, digest: hex(await hash(tape)) };
+}
+
 export async function unpack(bytes, tag) {
   check(bytes.length >= 45 && view(bytes).getUint32(0) === 0x57544331);
   const mode = bytes[4], size = view(bytes).getUint32(5), length = view(bytes).getUint32(9);

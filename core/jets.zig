@@ -135,6 +135,16 @@ fn makeOpArray(
 
     inline for (decls, 0..) |name, i| {
         const f = @field(S, name);
+        if (@hasDecl(@import("root"), "wisp_sandbox")) {
+            if (std.mem.eql(u8, name, "WRITE")) {
+                ops[i] = .{ .txt = name, .ilk = ilk, .tag = .f0x, .fun = @import("root").write, .ambient = false };
+                continue;
+            }
+            if (ambient(name) or std.mem.eql(u8, name, "WRITE-ERROR")) {
+                ops[i] = .{ .txt = name, .ilk = ilk, .tag = .f0, .fun = unavailable, .ambient = true };
+                continue;
+            }
+        }
         ops[i] = .{
             .txt = name,
             .ilk = ilk,

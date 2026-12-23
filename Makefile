@@ -29,7 +29,7 @@ pages: web
 	cp web/lib/*.js web/lib/*.js.map web/pages/lib/
 	cp web/dist/wisp.wasm web/pages/dist/
 	mkdir -p web/pages/cassette
-	cp web/cassette/index.html web/cassette/player.css web/cassette/night-orchard.mp4 \
+	cp web/cassette/index.html web/cassette/player.css web/cassette/night-orchard.mp4 web/cassette/signal.png \
 	  web/vendor/dm-mono/exports/DMMono-Medium.ttf web/vendor/inter/Inter-roman.var.woff2 \
 	  web/dist/cassette/*.js web/pages/cassette/
 	cat web/cassette/notices.txt web/node_modules/brotli-dec-wasm/LICENSE-MIT.txt \

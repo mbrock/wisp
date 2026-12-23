@@ -2,10 +2,10 @@
 // with FFmpeg in place of the browser's video element.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { display } from "./optics.mjs";
 import { printShop, silverValley } from "./room.mjs";
+import { open } from "./worker-test-helper.mjs";
 
 const pages = new URL("../pages/", import.meta.url);
 async function reader(name) {
@@ -38,7 +38,7 @@ function camera(page) {
   return { data, width, height };
 }
 
-test("recover Night Orchard from only repair frames, fork the native room, relay it", async () => {
+test("recover Night Orchard from only repair frames, fork the native room, relay it", async t => {
   const width = 960, height = 720, stride = width * height * 4;
   const frames = execFileSync("ffmpeg", ["-v", "error", "-ss", "3.5", "-i",
     new URL("cassette/night-orchard.mp4", pages).pathname, "-vf", "fps=4", "-pix_fmt", "rgba",
@@ -51,11 +51,10 @@ test("recover Night Orchard from only repair frames, fork the native room, relay
   const result = await page(0);
   assert.equal(result.digest, silverValley);
   assert.equal(result.tape.length, 104527);
-  const module = await WebAssembly.compile(readFileSync(new URL("dist/wisp.wasm", pages)));
-  const shop = await printShop(module, result);
+  const shop = await printShop(async form => (await open(t, result.tape)).eval(form), result.digest);
   assert.equal(shop.tasks, 2);
   for (const ink of ["Moonrise", "Vermilion", "Marigold"]) {
-    const proof = shop.print(ink);
+    const proof = await shop.print(ink);
     assert.ok(proof.svg.includes(`Silver Valley · ${ink}`));
     assert.equal(proof.receipt, 42);
     assert.equal(proof.tasks, 0);
@@ -65,6 +64,23 @@ test("recover Night Orchard from only repair frames, fork the native room, relay
   let copy;
   for (const raw of loop.slice(14)) copy = await scan("scan", camera(raw));
   assert.deepEqual(copy.tape, result.tape);
+});
+
+test("play the unpinned PNG and its raw tape, rejecting damaged file layouts", async t => {
+  const data = execFileSync("ffmpeg", ["-v", "error", "-i", new URL("cassette/signal.png", pages).pathname,
+    "-pix_fmt", "rgba", "-f", "rawvideo", "-"], { maxBuffer: 960 * 960 * 4 });
+  const read = await reader("signal");
+  const { tape, digest } = await read("photo", { data, width: 960, height: 960 });
+  const raw = await read("tape", new Blob([tape]));
+  assert.equal(raw.digest, digest);
+  assert.notEqual(raw.digest, silverValley);
+  assert.equal(raw.canSend, undefined);
+  const vm = await open(t, raw.tape);
+  assert.ok(vm.entry);
+  assert.equal((await vm.eval("*calls*")).text, "0");
+  assert.match((await vm.run({ kind: "play" })).question, /Midnight/);
+  assert.match((await read("tape", new Blob([tape.slice(0, -1)]))).error, /Damaged/);
+  assert.match((await read("tape", { size: (32 << 20) + 1 })).error, /32 MiB/);
 });
 
 test("reject oversized and broken photo packets before handing anything to Wisp", async () => {

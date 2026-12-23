@@ -47,6 +47,9 @@ jobs:
       - name: Test the interactive transcript
         run: node web/transcript-test.mjs web/pages/dist/wisp.wasm
 
+      - name: Test the import-free cassette player
+        run: node --test web/cassette/sandbox-test.mjs
+
       - name: Restore native checkpoints in WebAssembly and recover killed workers and hosts
         run: node --test web/press/test.mjs web/agent/test.mjs web/town/test.mjs
 

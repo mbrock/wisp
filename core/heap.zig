@@ -864,7 +864,14 @@ pub const Heap = struct {
     }
 
     pub fn genkey(heap: *Heap) !u32 {
-        const key = Keys.generate(heap.cap);
+        const key = if (@hasDecl(@import("root"), "wisp_sandbox")) blk: {
+            // Macro expansion needs fresh symbols even without time or entropy.
+            // An earlier sandbox session may have saved keys in this tape.
+            while (true) {
+                const candidate = @import("root").nextKey();
+                if (try heap.findSymbol(&candidate.toZB32(), heap.keyPackage) == null) break :blk candidate;
+            }
+        } else Keys.generate(heap.cap);
         const sym = try heap.intern(
             &key.toZB32(),
             heap.keyPackage,

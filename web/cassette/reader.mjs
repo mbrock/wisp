@@ -1,4 +1,4 @@
-import { unpack } from "./packet.mjs";
+import { rawTape, unpack } from "./packet.mjs";
 import { Collector, relay, relayLimit } from "./pages.mjs";
 import { movie, photo } from "./pixels.mjs";
 import { scan } from "./optics.mjs";
@@ -9,6 +9,7 @@ const collector = new Collector();
 let packet;
 self.onmessage = async ({ data: { kind, frame } }) => {
   try {
+    if (kind === "tape") return postMessage(await rawTape(frame));
     if (kind === "send") return postMessage({ pages: await relay(packet) });
     let result;
     if (kind === "photo") {

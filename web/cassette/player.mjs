@@ -1,6 +1,7 @@
 import { printShop, silverValley } from "./room.mjs";
 import { inks } from "../press/print.mjs";
 import { display } from "./optics.mjs";
+import { session } from "./session.mjs";
 
 const $ = id => document.getElementById(id);
 const video = $("video"), still = $("still"), progress = document.querySelector("progress");
@@ -52,20 +53,30 @@ function stopCamera(stream) {
   stream?.getTracks().forEach(track => track.stop());
 }
 
+function discardSession() {
+  current?.vm?.stop();
+  if (current) current.vm = null;
+  $("sandbox").hidden = true;
+  $("choices").replaceChildren();
+  $("output").textContent = "";
+  $("console").reset();
+}
+
 function reset(message = "") {
+  discardSession();
   current?.worker.terminate();
   current = null;
+  $("launch").hidden = true;
   $("broadcast").close();
   stopCamera(video.srcObject);
   video.pause();
   video.srcObject = null;
-  for (const element of [video, still, $("save")]) {
+  for (const element of [video, still, $("proof"), $("save")]) {
     const attr = element === $("save") ? "href" : "src";
     if (element[attr]?.startsWith("blob:")) URL.revokeObjectURL(element[attr]);
     element.removeAttribute(attr);
   }
   video.load();
-  $("proof").replaceChildren();
   $("inks").replaceChildren();
   $("inks").hidden = true;
   $("digest").textContent = "";
@@ -89,12 +100,16 @@ function request(worker, kind, frame) {
       clearTimeout(timeout);
       reject(Error("Could not load the cassette decoder. Refresh and try again."));
     };
-    worker.postMessage({ kind, frame }, frame ? [frame.data.buffer] : []);
+    worker.postMessage({ kind, frame }, frame?.data ? [frame.data.buffer] : []);
   });
 }
 
 async function read(job, file) {
   const { worker, kind } = job;
+  if (kind === "tape") {
+    $("cover-title").textContent = "Wisp snapshot";
+    return request(worker, kind, file);
+  }
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   function sample(source, w, h) {
@@ -106,6 +121,12 @@ async function read(job, file) {
     return request(worker, kind, ctx.getImageData(0, 0, w, h));
   }
   if (kind === "photo") {
+    if (!file) {
+      const response = await fetch("signal.png");
+      if (!response.ok) throw Error("Could not load Last Signal.");
+      file = await response.blob();
+      if (current !== job) return;
+    }
     still.src = URL.createObjectURL(file);
     await still.decode();
     if (job !== current) return;
@@ -176,20 +197,79 @@ async function read(job, file) {
   throw Error(found ? `Only ${found} usable pages. Try a longer or higher-quality copy.` : "No readable cassette pages. Try an original Wisp movie.");
 }
 
+function rewind(message = "") {
+  discardSession();
+  $("launch").hidden = false;
+  $("error").textContent = message;
+  show("loaded", "Sandbox ready", current.title,
+    "Play allows text and multiple-choice questions. No network, files or browser access. Console only skips the program.");
+}
+
+async function turn(command) {
+  const job = current, vm = job.vm;
+  $("console").hidden = $("again").hidden = $("guest").hidden = true;
+  $("choices").replaceChildren();
+  $("issue").textContent = "";
+  $("rewind").textContent = "Stop";
+  $("description").textContent = "Running in a private copy…";
+  try {
+    let reply = await vm.run(command);
+    if (job !== current || vm !== job.vm) return;
+    if (command.kind === "open" && command.play && reply.entry) {
+      reply = await vm.run({ kind: "play" });
+      if (job !== current || vm !== job.vm) return;
+    }
+    $("rewind").textContent = "Rewind";
+    $("issue").textContent = reply.issue || "";
+    $("description").textContent = reply.choices ? "The tape receives only your choice number." :
+      command.kind === "open" && !reply.entry && reply.text == null ? "No cassette-main function. Run a form in the restored heap." :
+      "Changes stay in this copy until you rewind or eject.";
+    $("guest").hidden = reply.text == null && !reply.choices;
+    $("role").textContent = reply.choices ? "Tape asks" : reply.condition ? "Wisp condition" : "Tape output";
+    $("output").textContent = (reply.stdout ? reply.stdout.trimEnd() + "\n" : "") + (reply.question ?? reply.text ?? "");
+    reply.choices?.forEach((label, i) => {
+      const button = document.createElement("button");
+      button.textContent = label;
+      button.dir = "auto";
+      button.onclick = () => turn({ kind: "answer", index: i + 1 });
+      $("choices").append(button);
+    });
+    $("console").hidden = !!reply.choices;
+    $("again").hidden = !reply.entry;
+  } catch (error) {
+    if (current === job && job.vm === vm) rewind(error.message);
+  }
+}
+
+function launch(play) {
+  video.pause();
+  $("launch").hidden = true;
+  $("sandbox").hidden = false;
+  $("error").textContent = "";
+  $("label").textContent = "Sandbox · local copy";
+  current.vm = session();
+  return turn({ kind: "open", tape: current.tape, play });
+}
+
 async function loaded(job, data) {
   const { digest, tape, packed, canSend } = data;
+  job.tape = tape;
   $("save").href = URL.createObjectURL(new Blob([tape], { type: "application/octet-stream" }));
   $("save").download = `wisp-${digest.slice(0, 8)}.tape`;
   $("digest").textContent = `SHA-256: ${digest}`;
-  $("summary").textContent = `${packed.toLocaleString()} → ${tape.length.toLocaleString()} bytes · SHA-256 verified`;
+  $("summary").textContent = packed ? `${packed.toLocaleString()} → ${tape.length.toLocaleString()} bytes · SHA-256 verified` :
+    `${tape.length.toLocaleString()} bytes · Show SHA-256`;
   $("send").hidden = !canSend;
-  show("loaded", "Tape recovered", "Wisp snapshot", "You can save this tape. Only the Silver Valley demo runs in this player.");
-  if (digest !== silverValley) return;
+  if (digest !== silverValley) return rewind();
   show("loaded", "Tape recovered", "Silver Valley", "Opening the print shop…");
   try {
-    const module = await WebAssembly.compileStreaming(fetch("../dist/wisp.wasm"));
-    if (current !== job) return;
-    const shop = await printShop(module, data);
+    const shop = await printShop(async form => {
+      const vm = job.vm = session();
+      try {
+        await vm.run({ kind: "open", tape });
+        return await vm.run({ kind: "eval", form });
+      } finally { vm.stop(); }
+    }, digest);
     if (current !== job) return;
     $("description").textContent = `${shop.tasks} tasks are waiting. Choose an ink to finish the print, or try all three from the same saved moment.`;
     $("inks").hidden = false;
@@ -198,14 +278,26 @@ async function loaded(job, data) {
       button.textContent = ink;
       button.style.setProperty("--color", ["#e44425", "#efa113", "#424977"][i]);
       button.setAttribute("aria-pressed", false);
-      button.onclick = () => {
+      button.onclick = async () => {
         video.pause();
-        const { svg, receipt, tasks } = shop.print(ink);
-        $("proof").innerHTML = svg;
-        stage("proof");
-        for (const b of $("inks").children) b.setAttribute("aria-pressed", b === button);
-        $("description").textContent = "The print shop finished your proof. Choose another ink to wake the same two tasks again.";
-        $("receipt").textContent = `Simulated receipt № ${receipt} · ${tasks} tasks left`;
+        for (const b of $("inks").children) b.disabled = true;
+        try {
+          const { svg, receipt, tasks } = await shop.print(ink);
+          if (current !== job) return;
+          const proof = $("proof");
+          if (proof.src) URL.revokeObjectURL(proof.src);
+          proof.src = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+          proof.alt = `Silver Valley · ${ink}`;
+          $("error").textContent = "";
+          stage("proof");
+          for (const b of $("inks").children) b.setAttribute("aria-pressed", b === button);
+          $("description").textContent = "The print shop finished your proof. Choose another ink to wake the same two tasks again.";
+          $("receipt").textContent = `Simulated receipt № ${receipt} · ${tasks} tasks left`;
+        } catch (error) {
+          if (job === current) $("error").textContent = error.message;
+        } finally {
+          if (job === current) for (const b of $("inks").children) b.disabled = false;
+        }
       };
       $("inks").append(button);
     });
@@ -216,11 +308,12 @@ async function loaded(job, data) {
 
 async function start(kind, file) {
   reset();
-  const job = current = { kind, worker: new Worker("reader.js", { type: "module" }) };
+  const title = file?.name || (kind === "photo" ? "Last Signal" : "Wisp snapshot");
+  const job = current = { kind, title, worker: new Worker("reader.js", { type: "module" }) };
   progress.value = 0;
-  $("counter").textContent = kind === "scan" ? "Looking for corners…" : "Reading pixels…";
-  show("reading", kind === "scan" ? "Camera" : "Reading cassette", kind === "scan" ? "Scan a screen" : file?.name || "Night Orchard",
-    kind === "scan" ? "Allow camera access to scan another player." : "Recovering the saved program from the pixels and checking its checksum.");
+  $("counter").textContent = kind === "scan" ? "Looking for corners…" : kind === "tape" ? "Reading tape…" : "Reading pixels…";
+  show("reading", kind === "scan" ? "Camera" : "Reading cassette", kind === "scan" ? "Scan a screen" : kind === "movie" && !file ? "Night Orchard" : title,
+    kind === "scan" ? "Allow camera access to scan another player." : kind === "tape" ? "Checking the Wisp tape layout." : "Recovering the saved program from the pixels and checking its checksum.");
   try {
     const data = await read(job, file);
     if (job === current) await loaded(job, data);
@@ -264,6 +357,21 @@ $("broadcast").onclose = () => clearInterval(timer);
 $("help").onclick = () => $("guide").showModal();
 $("cancel").onclick = $("eject").onclick = () => reset();
 $("play").onclick = () => start("movie");
+$("signal").onclick = () => start("photo");
+$("start").onclick = () => launch(true);
+$("inspect").onclick = () => launch(false);
+$("again").onclick = () => turn({ kind: "play" });
+$("rewind").onclick = () => rewind();
+$("console").onsubmit = event => {
+  event.preventDefault();
+  turn({ kind: "eval", form: $("form").value });
+};
+$("open").onclick = () => $("raw").click();
+$("raw").onchange = event => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (file) start("tape", file);
+};
 $("scan").onclick = () => start("scan");
 $("library").onclick = () => $("file").click();
 $("file").onchange = event => {
@@ -275,3 +383,4 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden && current?.kind === "scan" && !$("reading").hidden) reset();
 });
 window.addEventListener("pagehide", () => reset());
+if (location.hash === "#signal") start("photo");

@@ -54,6 +54,7 @@ pub fn printAlloc(
 }
 
 pub fn warn(prefix: []const u8, heap: *Heap, word: u32) !void {
+    if (comptime @import("builtin").os.tag == .freestanding) return error.AccessDenied;
     const s = try Prty.prettyPrint(heap, word, 72);
     defer heap.orb.free(s);
     var stderr_buf: [4096]u8 = undefined;

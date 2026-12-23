@@ -140,11 +140,25 @@ pub fn build(b: *std.Build) void {
         benchmarkOptions,
     );
 
-    // const wasmExe = b.addExecutable(.{
-    //     .name = "wisp",
-    //     .root_source_file = b.path("main.zig"),
-    //     .target = wasiTarget,
-    // });
+    // A tape can corrupt its own heap. Give it neither WASI nor the
+    // playground's browser bridge, and bound memory.grow in the module.
+    const sandbox = b.addExecutable(.{
+        .name = "sandbox",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("sandbox.zig"),
+            .target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding }),
+            .optimize = .safe,
+            .strip = true,
+        }),
+    });
+    sandbox.entry = .disabled;
+    sandbox.max_memory = 128 * 1024 * 1024;
+    sandbox.export_memory = true;
+    sandbox.root_module.export_symbol_names = &.{
+        "allocate", "restore", "has_entry", "source", "result", "length", "written", "run_form", "play", "answer",
+    };
+    sandbox.root_module.addOptions("heap_options", heapOptions(b, .soa, &.{}));
+    b.installArtifact(sandbox);
 
     const wasmLib = b.addExecutable(.{
         .name = "wisp",
@@ -279,7 +293,6 @@ pub fn build(b: *std.Build) void {
 
     b.installArtifact(exe);
     b.step("native", "Build only the native Wisp CLI").dependOn(&b.addInstallArtifact(exe, .{}).step);
-    //    b.installArtifact(wasmExe);
     b.installArtifact(wasmLib);
 
     const testStep = b.step("test", "Run unit tests");

@@ -39,7 +39,9 @@ answers. The same editor wakes up and files a single numbered print.
 
 Play [[https://mbrock.github.io/wisp/cassette/][Night Orchard]] to resume a Wisp Town print shop from the pixels
 of a seven-second movie. Load a [[file:benchmarks/tapes/README.md][cassette]] from your photo library or
-transfer it between screens with a camera.
+transfer it between screens with a camera. Try [[https://mbrock.github.io/wisp/cassette/#signal][Last Signal]] to play an
+interactive story from a PNG, or open your own tape in the isolated
+Wisp console. The player runs a separate Wasm build with no host imports.
 
 Feel free to join the [[https://discord.gg/BeKtM3x687][Wisp Discord chat]] if you're interested
 in following the development work, hacking on the system, or

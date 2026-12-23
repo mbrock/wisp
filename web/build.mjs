@@ -23,7 +23,7 @@ await esbuild.build({
 })
 
 await esbuild.build({
-  entryPoints: ["cassette/player.mjs", "cassette/reader.mjs"],
+  entryPoints: ["cassette/player.mjs", "cassette/reader.mjs", "cassette/runtime.mjs"],
   outdir: "dist/cassette",
   target: "es2022",
   bundle: true,

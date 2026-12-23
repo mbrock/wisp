@@ -15,7 +15,8 @@ destroy the data. A screenshot of a movie only contains one page.
 
 **Treat a cassette like executable code.** Anyone with the picture can read
 the heap, including private data. The checksum detects damage, not authorship.
-The Python reader never evaluates a tape. Only run checkpoints you trust.
+The Python reader never evaluates a tape. Outside the cassette sandbox,
+only run checkpoints you trust, including with `wisp drive` and the IDE.
 The default 32 MiB limit applies to raw tape bytes, not peak memory.
 
 ## Play a cassette in the browser
@@ -29,8 +30,8 @@ the two waiting tasks. Receipt 42 is local and simulated.
 * **Save movie** opens the system share sheet where file sharing is
   available (look for Save Video on iOS), or downloads the MP4.
 * **Photo library** reads either movie profile, both PNG formats and
-  full-size cassette JPEGs. The worker decodes locally. Only the pinned
-  Silver Valley tape runs; other tapes can be saved after verification.
+  full-size cassette JPEGs. **Open .tape** reads a raw v0.9.0 snapshot.
+  For raw files the player computes a fingerprint, with no checksum to compare.
   The browser rejects tapes over 32 MiB, including the million-engine demo.
 * **Send to camera** loops the original packed checkpoint as high-contrast
   WRQ1 pages, up to 108,000 packed bytes. On a second device use **Scan
@@ -40,12 +41,63 @@ the two waiting tasks. Receipt 42 is local and simulated.
   Scanning stops on success, cancel, hiding the page or after 90 seconds.
 
 To test locally, run `npm ci` in `web`, then `make pages` and
-`node --test web/cassette/test.mjs` from the root with Node 24 and FFmpeg.
+`node --test web/cassette/{test,sandbox-test}.mjs` from the root with Node 24 and FFmpeg.
 Serve `web/pages` and open `/cassette/`. The regression reads only the
 second half of the shipped movie, in reverse page order, then relays the
 recovered packet through a simulated skewed screen with a damaged patch.
 Live camera tests so far used a virtual Chromium camera. WebKit touch
 emulation exercises library files, not physical iOS hardware or Photos.
+
+## Play your own tape
+
+Open [Last Signal](https://mbrock.github.io/wisp/cassette/#signal) and
+choose **Play in sandbox**. Pick a station, answer the call and evaluate
+`*calls*` in the console. Play again and it becomes 2. **Rewind**, then
+**Console only**, and it's 0. Save original and camera relay always use
+the input, never the modified copy. Last Signal uses the same path as an
+unknown file. Only the exact Silver Valley image selects a custom interface,
+which also runs its Lisp in the sandbox.
+
+A tape is a heap, not a startup script. Play calls `cassette-main` in
+the saved package if present. Otherwise, or if you choose Console only,
+enter one Wisp form at a time, e.g. `(room-turn 0 0 0)` for a Town room.
+Definitions and mutations persist in the session. The restored code controls
+the meaning of your input and can print misleading text. Don't enter secrets.
+
+```lisp
+(defun cassette-main ()
+  (let ((station (send! :choose (vector "Tune in?" "Harbor" "Moon"))))
+    (if (eq? station 1) "The lighthouse calls." "Someone is counting down.")))
+```
+
+Play installs the `:choose` effect handler. A question (up to 512 UTF-8
+bytes) and one to four button labels (64 bytes each) leave the VM. The
+continuation stays in Wisp. A click resumes it once with a **one-based**
+index. Return a string for plain text or any printable Wisp value. To make
+the [full example](../../web/cassette/signal.wisp) from the repository root:
+
+```sh
+core/zig-out/bin/wisp drive - signal.tape < web/cassette/signal.wisp
+python benchmarks/tapes/cassette.py pack signal.tape signal.png --title 'Last Signal'
+```
+
+### The sandbox boundary
+
+* The media reader checks dimensions, lengths and any embedded checksum.
+  It never runs Wisp. Treat the restored heap as hostile even after verification.
+* Each playback uses a fresh worker and the player's fixed, import-free
+  [freestanding Wasm module](../../core/sandbox.zig). The guest supplies no
+  code to JavaScript, no import table and no URLs. Web jets and file I/O
+  are unavailable. `write` goes to the turn's text buffer. Fresh symbols use
+  deterministic local keys, unsuitable as secrets or globally unique IDs.
+* The worker checks lengths and response kinds outside Wasm. Console results
+  cannot request buttons. The page renders guest strings as text. There is no
+  grant for the camera, browser objects, network, storage, clock or randomness.
+* Limits: 128 MiB linear memory per VM, 4 KiB source, 8 KiB combined output
+  per turn. The page terminates a worker after three seconds per operation,
+  including restore and printing. Waiting for a person costs no running turn.
+  Browser timers may be delayed in background tabs. Stop or eject discards the
+  worker. These limits do not cap browser media decoding or total tab memory.
 
 ## Make a movie, then resume the room
 
