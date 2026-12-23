@@ -324,7 +324,7 @@ pub fn Reader(comptime ReaderType: type) type {
         fn readUnquote(self: *@This()) !u32 {
             try self.skipOnly(',');
 
-            const kwd = switch ((try self.peek()).?) {
+            const kwd = switch (try self.peek() orelse return Error.EOF) {
                 '@' => blk: {
                     try self.skipOnly('@');
                     break :blk self.heap.kwd.@"UNQUOTE-SPLICING";
@@ -350,16 +350,11 @@ pub fn Reader(comptime ReaderType: type) type {
 
         fn readHash(self: *@This()) !u32 {
             try self.skipOnly('#');
-            return switch ((try self.peek()).?) {
+            return switch (try self.peek() orelse return Error.EOF) {
                 ':' => self.readUninternedSymbol(),
                 '\\' => self.readChar(),
                 '\'' => self.readFunctionQuote(),
-                else => |c| {
-                    var out: [32]u8 = undefined;
-                    const len = try std.unicode.utf8Encode(c, &out);
-                    std.log.err("skip {s}", .{out[0..len]});
-                    unreachable;
-                },
+                else => Error.ReadError,
             };
         }
 
@@ -472,19 +467,12 @@ pub fn Reader(comptime ReaderType: type) type {
             defer list.deinit(self.allocator);
             while (true) {
                 try self.skipSpace();
-                if (try self.peek()) |c| {
-                    if (c == ']') {
-                        try self.skipOnly(']');
-                        if (list.items.len > 0) {
-                            return try self.heap.newv32(list.items);
-                        } else {
-                            return try self.heap.emptyv32();
-                        }
-                    } else {
-                        try list.append(self.allocator, try self.readValue());
-                    }
-                }
+                if (try self.peek() == ']') break;
+                try list.append(self.allocator, try self.readValue());
             }
+            try self.skipOnly(']');
+            if (list.items.len == 0) return self.heap.emptyv32();
+            return self.heap.newv32(list.items);
         }
 
         fn readList(self: *@This()) !u32 {
@@ -534,7 +522,7 @@ pub fn Reader(comptime ReaderType: type) type {
         }
 
         fn skip(self: *@This()) !u21 {
-            return (try self.utf8.read()).?;
+            return try self.utf8.read() orelse Error.EOF;
         }
 
         fn skipLine(self: *@This()) !void {
@@ -748,6 +736,15 @@ test "comments end at newline or EOF" {
     var forms = try readMany(&heap, "nil ; ignore\nnil ; no final newline");
     defer forms.deinit(heap.orb);
     try std.testing.expectEqualSlices(u32, &.{ Wisp.nil, Wisp.nil }, forms.items);
+}
+
+test "unfinished forms and unknown dispatches report reader errors" {
+    var heap = try Heap.init(std.testing.allocator, std.testing.io, .e0);
+    defer heap.deinit();
+    for ([_][]const u8{ "[1 [2] ; unfinished", "\"text", "\"text\\", "#", "#\\", "," }) |source| {
+        try std.testing.expectError(Error.EOF, readMany(&heap, source));
+    }
+    try std.testing.expectError(Error.ReadError, readMany(&heap, "#<opaque>"));
 }
 
 test "read key" {
