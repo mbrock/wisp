@@ -12,11 +12,18 @@
 <body>
   <svg width="0" height="0" aria-hidden="true">
     <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M2 18V6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM2 10h20"/></symbol>
+    <symbol id="mini" viewBox="0 0 48 32">
+      <rect width="48" height="32" rx="3"/><rect x="3" y="3" width="42" height="20" rx="1.5" fill="#f5eacf"/>
+      <path fill="currentColor" d="M3 9h42v10H3Z"/><rect x="9" y="9" width="30" height="10" rx="5"/>
+      <g fill="#f5eacf"><circle cx="14" cy="14" r="3"/><circle cx="34" cy="14" r="3"/></g>
+      <path d="M9 32l2-6h26l2 6Z" fill="#535451"/>
+    </symbol>
     <symbol id="camera" viewBox="0 0 24 24"><path d="M3 6.5h4l2-3h6l2 3h4a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7.5a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/></symbol>
     <symbol id="photos" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="1.6"/><path d="m3 18 5-4 3 2 5-6 5 6"/></symbol>
   </svg>
   <header>
-    <a href="../" class="brand"><svg width="37" height="28" viewBox="0 0 37 28" aria-hidden="true"><path fill="currentColor" d="M0 4h7l4 14 4-14h7l4 14 4-14h7l-7 21h-8l-3.5-12L15 25H7Z"/></svg>Wisp</a>
+    <a href="../" class="brand"><svg width="37" height="28" viewBox="0 0 37 28" aria-hidden="true"><path id="mark" fill="currentColor" d="M0 4h7l4 14 4-14h7l4 14 4-14h7l-7 21h-8l-3.5-12L15 25H7Z"/></svg>Wisp</a>
     <span class="name">Cassette player</span>
     <button class="link" id="help">How it works <span class="question">?</span></button>
   </header>
@@ -37,10 +44,10 @@
           <rect x="8" y="8" width="544" height="333" rx="13" fill="url(#ridge)" stroke="#545450"/>
           <rect x="34" y="26" width="492" height="234" rx="11" fill="#f5eacf" stroke="#151614" stroke-width="5"/>
           <g fill="#212221" font-family="Inter,sans-serif">
-            <text id="cover-title" x="54" y="77" font-weight="790" font-size="40" letter-spacing="-2.5">Night Orchard</text>
-            <text x="57" y="103" font-size="12" font-family="DM,monospace" letter-spacing="2">WISP TOWN   /   VOL. 01</text>
+            <text id="cover-title" x="54" y="77" font-weight="790" font-size="40" letter-spacing="-2.5">Wisp Cassette</text>
+            <path d="M56 92H409" stroke="#212221" stroke-width="2"/>
             <circle cx="470" cy="75" r="35" fill="#fa542e"/>
-            <path d="M470 65C442 52 445 97 464 94Q470 91 476 94C495 96 499 52 470 65M469 61Q468 48 483 48Q481 60 469 61"/>
+            <use href="#mark" transform="translate(447 58) scale(1.25)"/>
             <path d="M35 116h490v21H35Z" fill="#ffb132"/><path d="M35 137h490v21H35Z" fill="#ff7625"/>
             <path d="M35 158h490v21H35Z" fill="#fc4d29"/><path d="M35 179h490v21H35Z" fill="#ce3920"/>
             <rect x="108" y="105" width="344" height="114" rx="57" fill="#242522" stroke="#f5eacf" stroke-width="6"/>
@@ -64,15 +71,16 @@
         <canvas hidden id="screen" width="160" height="128" tabindex="0" aria-label="Tape display" aria-describedby="output"></canvas>
       </div>
       <section>
-        <div class="eyebrow" id="label">Demo cassette</div>
-        <h1 id="title" aria-live="polite">Night Orchard</h1>
-        <p id="description">A seven-second movie holds a sleeping Lisp program. Play it to wake the print shop and choose the ink for Silver Valley.</p>
+        <div class="eyebrow" id="label">Ready</div>
+        <h1 id="title" aria-live="polite">Load a cassette</h1>
+        <p id="description">Open a saved Wisp program from a photo, video or file, or scan another player.</p>
         <div id="home">
-          <button class="primary" id="play"><svg viewBox="0 0 20 20"><path fill="currentColor" stroke="none" d="M4 2v16l14-8Z"/></svg>Play cassette</button>
-          <a href="night-orchard.mp4" class="link" download><svg><use href="#down"/></svg>Save movie</a>
-          <div id="examples">
-            <button id="starwake" class="link">Starwake · Pixel game →</button>
-            <button id="signal" class="link">Last Signal · Interactive story →</button>
+          <div id="sources">
+            <input type="file" accept="image/*,video/*" hidden id="file">
+            <input type="file" hidden id="raw">
+            <button id="library"><svg><use href="#photos"/></svg>Photo library</button>
+            <button id="open"><svg><use href="#folder"/></svg>Open .tape</button>
+            <button id="scan"><svg><use href="#camera"/></svg>Scan with camera</button>
           </div>
         </div>
         <div hidden id="reading">
@@ -104,6 +112,7 @@
             </div>
           </div>
           <div class="links">
+            <a id="movie" href="night-orchard.mp4" class="link" hidden download><svg><use href="#down"/></svg>Save movie</a>
             <a id="save" class="link" download="wisp.tape"><svg><use href="#down"/></svg>Save original</a>
             <button id="send" class="link">Send to camera</button>
             <button class="link" id="eject">Eject</button>
@@ -113,20 +122,19 @@
         <p id="error" role="alert"></p>
       </section>
     </div>
-    <div class="sources">
-      <div><h2>Load a cassette</h2><p>From a file, your photos or another screen.</p></div>
-      <input type="file" accept="image/*,video/*" hidden id="file">
-      <input type="file" hidden id="raw">
-      <button id="open">Open .tape</button>
-      <button id="library"><svg><use href="#photos"/></svg>Photo library</button>
-      <button id="scan"><svg><use href="#camera"/></svg>Scan with camera</button>
+    <div class="shelf" id="examples">
+      <h2>Try an example</h2>
+      <button id="starwake"><svg aria-hidden="true"><use href="#mini"/></svg><span>Starwake<small>Pixel game</small></span></button>
+      <button id="signal"><svg aria-hidden="true"><use href="#mini"/></svg><span>Last Signal<small>Interactive story</small></span></button>
+      <button id="play"><svg aria-hidden="true"><use href="#mini"/></svg><span>Night Orchard<small>Print shop</small></span></button>
     </div>
-    <footer><span>Decoded on this device. Nothing is uploaded.</span><span>PNG &nbsp; JPEG &nbsp; MP4</span></footer>
+    <div class="shelf" id="switch" hidden><h2>Load another cassette</h2></div>
+    <footer><span>Decoded on this device. Nothing is uploaded.</span><span>PNG &nbsp; JPEG &nbsp; MP4 &nbsp; .tape</span></footer>
   </main>
   <dialog id="guide">
     <h2>How it works</h2>
-    <p>A Wisp cassette stores a snapshot of a running program in the pixels. In Night Orchard, each square’s brightness carries one bit. Even the second half alone can restore the print shop.</p>
-    <p><b>From Photos</b> · Save the movie, then choose it from your library. Use the original PNG or JPEG for stills. Cropping or resizing can destroy data.</p>
+    <p>A Wisp cassette holds a saved program. Open a .tape file directly or recover the program from the pixels of a cassette image or movie.</p>
+    <p><b>Photo library</b> · Choose a cassette PNG, JPEG or MP4. Ordinary photos won’t work. Use the original if you can, since cropping or resizing can destroy data.</p>
     <p><b>Between screens</b> · Play a cassette and choose Send to camera. On another device, tap Scan with camera and frame the four pink corners. Use the library for ordinary cassette movies.</p>
     <p><b>Sandbox</b> · Open a Wisp tape up to 32 MiB. Play calls <code>(cassette-main)</code> if present. A tape can show text, draw pixels and ask for choices. It gets only the number you select, never access to the browser, camera, files or network.</p>
     <p><b>Console only</b> · Skip the program and run one Wisp form at a time. The tape can read what you enter. Don’t enter secrets. Rewind discards all changes. Saving or sending always uses the original.</p>

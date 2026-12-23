@@ -8,7 +8,8 @@ const video = $("video"), still = $("still"), progress = document.querySelector(
 const screen = $("screen");
 const arrows = { ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓" };
 const examples = { signal: "Last Signal", starwake: "Starwake" };
-const intro = $("description").textContent;
+const intro = ["label", "title", "description"].map(id => $(id).textContent);
+const coverTitle = $("cover-title").textContent;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 let current, timer, demo;
 
@@ -22,27 +23,25 @@ async function demoFile() {
   return demo;
 }
 
-// Have the File ready before the tap: iOS needs user activation to open
-// the share sheet, where Save Video can add a copy to Photos.
-if (navigator.canShare && navigator.share) {
-  const link = document.querySelector("#home a");
-  demoFile().then(file => {
-    const files = [file];
-    if (!navigator.canShare({ files })) return;
-    link.onclick = async event => {
-      event.preventDefault();
-      try { await navigator.share({ files }); }
-      catch (error) {
-        if (error.name === "AbortError") return;
-        link.onclick = null;
-        link.click();
-      }
-    };
-  }).catch(() => { /* The ordinary download link still works. */ });
-}
+// Reuse the movie we just played so iOS can open the share sheet on tap.
+$("movie").onclick = async event => {
+  const files = [demo];
+  if (!navigator.share || !navigator.canShare?.({ files })) return;
+  event.preventDefault();
+  try { await navigator.share({ files }); }
+  catch (error) {
+    if (error.name === "AbortError") return;
+    $("movie").onclick = null;
+    $("movie").click();
+  }
+};
 
 function show(panel, label, title, description) {
   for (const id of ["home", "reading", "loaded"]) $(id).hidden = id !== panel;
+  const home = panel === "home";
+  $("examples").hidden = !home;
+  $("switch").hidden = home;
+  $(home ? "home" : "switch").append($("sources"));
   $("label").textContent = label;
   $("title").textContent = title;
   $("description").textContent = description;
@@ -86,9 +85,9 @@ function reset(message = "") {
   $("receipt").textContent = "";
   $("error").textContent = message;
   document.querySelector("details").open = false;
-  $("cover-title").textContent = "Night Orchard";
+  $("cover-title").textContent = coverTitle;
   stage("cover");
-  show("home", "Demo cassette", "Night Orchard", intro);
+  show("home", ...intro);
 }
 
 function request(worker, kind, frame) {
@@ -333,6 +332,7 @@ async function loaded(job, data) {
 
 async function start(kind, file, example) {
   reset();
+  $("movie").hidden = kind !== "movie" || !!file;
   const title = file?.name || examples[example] || "Wisp snapshot";
   const job = current = { kind, title, example, worker: new Worker("reader.js", { type: "module" }) };
   progress.value = 0;

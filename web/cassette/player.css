@@ -5,7 +5,7 @@
 :root { --ink:#22231f; --paper:#f8f6ee; --rule:#cfcec4; --orange:#ff5c2c; color:var(--ink); background:var(--paper); font:16px/1.5 Inter,sans-serif }
 body { width:min(1080px,90%); margin:auto }
 body > svg { position:absolute }
-header, .brand, .sources, footer, .links, .meter, #home, #inks { display:flex; align-items:center; gap:14px }
+header, .brand, .shelf, footer, .links, .meter, #inks { display:flex; align-items:center; gap:14px }
 header { height:94px; border-bottom:1px solid var(--rule) }
 .brand { gap:9px; color:inherit; text-decoration:none; font-size:25px; letter-spacing:-1.3px; font-weight:800 }
 .brand svg { color:var(--orange) }
@@ -31,9 +31,17 @@ h1, h2, p { margin:0 }
 h1 { font-size:clamp(38px,4.3vw,54px); line-height:1.06; letter-spacing:-.067em; font-weight:730; margin:12px 0 18px; overflow-wrap:anywhere }
 p { color:#5b5c56; letter-spacing:-.3px }
 #description { max-width:39ch; font-size:17px; line-height:1.55; margin-bottom:26px }
-#home { gap:12px 26px; flex-wrap:wrap }
-#examples { display:grid; justify-items:start; flex-basis:100% }
-#examples button { font-weight:530 }
+#sources { display:grid; gap:12px; grid-template-columns:1fr 1.3fr }
+#library { grid-column:1/-1 }
+#sources button { padding-inline:10px }
+#switch #sources { display:flex }
+#switch button { padding-inline:18px; min-height:50px; font-size:15px }
+.shelf { border-block:1px solid var(--rule); padding:24px 0; justify-content:space-between }
+#examples button { text-align:left; gap:14px; border:0; padding:12px 16px; font-size:16px }
+#examples small { display:block; font-size:14px; color:#5b5c56; font-weight:440; margin-top:6px }
+#examples svg { width:48px; height:32px; fill:var(--ink); stroke:none; color:var(--orange) }
+#starwake svg { color:#4299c8 }
+#signal svg { color:#af82bd }
 #launch, #choices, #console div { display:flex; align-items:center; gap:12px }
 #launch { flex-wrap:wrap; gap:8px 22px }
 #guest { background:#252622; color:#fff8e7; border-radius:10px; padding:20px; overflow-wrap:anywhere }
@@ -49,12 +57,9 @@ p { color:#5b5c56; letter-spacing:-.3px }
 #console button { min-height:46px; padding-inline:18px }
 #sandbox .links { padding-bottom:10px; border-bottom:1px solid var(--rule); margin-top:10px }
 #sandbox:not([hidden]) ~ .links { margin-top:8px }
-.primary { border:0; background:var(--orange); color:#1a1812; min-height:54px; font-size:16px; padding:0 24px }
-.primary:hover { background:#fc784a }
-.sources { border-block:1px solid var(--rule); padding:32px 0 }
-.sources div { margin-right:auto }
+.primary, #home #library { border:0; background:var(--orange); color:#1a1812; min-height:54px; font-size:16px; padding:0 24px }
+.primary:hover, #home #library:hover { background:#fc784a }
 h2 { font-size:22px; letter-spacing:-.9px; font-weight:680 }
-.sources p { font-size:15px; margin-top:4px }
 footer, .meter { justify-content:space-between }
 footer { font-size:13px; color:#696b64; padding:20px 0 36px }
 progress { display:block; accent-color:var(--orange); width:100%; height:10px }
@@ -62,7 +67,7 @@ progress { display:block; accent-color:var(--orange); width:100%; height:10px }
 #inks button { font-size:14px; padding:0 11px; gap:6px; min-height:44px }
 #inks button:before { content:''; width:14px; height:14px; border-radius:50%; background:var(--color) }
 #inks [aria-pressed=true] { box-shadow:inset 0 0 0 1px; border-color:currentColor }
-.links { gap:20px; margin-top:14px }
+.links { gap:4px 20px; margin-top:14px }
 #receipt, #error { margin-top:16px; font-size:15px }
 #error { color:#ad3214 }
 details { font-size:12px; margin-top:10px; overflow-wrap:anywhere }
@@ -81,9 +86,10 @@ canvas { display:block; width:100%; image-rendering:pixelated; margin-bottom:10p
 #choices button:active { background:#fff8e7; color:#252622 }
 @media(max-width:900px) {
   .deck { gap:5%; padding-inline:0; grid-template-columns:1fr 1fr }
-  .sources { flex-wrap:wrap }
-  .sources div { width:100% }
-  #home { gap:14px }
+  #sources { gap:10px }
+  #sources button { font-size:14px; padding-inline:6px; gap:6px }
+  #examples button { padding-inline:4px; gap:10px }
+  #switch { flex-wrap:wrap }
 }
 @media(max-width:740px) {
   body { max-width:510px }
@@ -95,16 +101,16 @@ canvas { display:block; width:100%; image-rendering:pixelated; margin-bottom:10p
   .question { display:none }
   .deck { display:flex; flex-direction:column; gap:34px; padding:32px 0; min-height:0 }
   #stage { width:100%; min-height:0 }
-  #cover { width:84%; max-width:350px }
+  #cover { width:min(68%, 32svh, 280px) }
   #proof, video, #still { max-height:35vh }
   section { width:100% }
   h1 { margin:8px 0 12px; font-size:36px }
   #description { font-size:16px; margin-bottom:18px }
-  .sources { padding:22px 0; gap:10px }
-  .sources div { margin-bottom:6px }
-  .sources p { font-size:14px }
-  .sources button { flex:1 auto; font-size:14px; padding:0 9px; gap:6px }
-  #open { order:1; flex-basis:100% }
+  .shelf { display:grid; grid-template-columns:1fr; padding:18px 0; gap:4px }
+  .shelf h2 { margin-bottom:8px }
+  #examples button { justify-content:start; padding:9px 0; gap:14px }
+  #examples small { margin-top:4px }
+  #switch #sources { display:grid }
   .deck:has(#sandbox:not([hidden])) #stage:has(#screen[hidden]) { display:none }
   #screen { max-width:45svh }
   .deck:has(#screen:not([hidden])) { padding-block:18px; gap:16px }
@@ -113,9 +119,13 @@ canvas { display:block; width:100%; image-rendering:pixelated; margin-bottom:10p
   .deck:has(#screen:not([hidden])) #guest { padding:14px }
   .deck:has(#screen:not([hidden])) #choices { gap:6px; margin-top:12px }
   h2 { font-size:19px }
-  #home { gap:20px }
   #inks button { font-size:13px; padding:0 8px }
   .primary { padding:0 18px }
   footer { flex-wrap:wrap; gap:6px; padding-top:14px }
   footer span:last-child { display:none }
+}
+@media(max-width:350px) {
+  header { gap:6px }
+  .name { padding-left:6px; font-size:13px }
+  .brand { font-size:19px; gap:4px }
 }

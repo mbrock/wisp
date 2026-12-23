@@ -21,16 +21,12 @@ The default 32 MiB limit applies to raw tape bytes, not peak memory.
 
 ## Play a cassette in the browser
 
-Open the [player](https://mbrock.github.io/wisp/cassette/) and press **Play
-cassette**. The bundled Night Orchard MP4 is the only copy of the saved
-room the player needs. The browser recovers the native tape, checks its
-SHA-256 and restores it in Wisp Wasm. Each ink wakes a separate copy of
-the two waiting tasks. Receipt 42 is local and simulated.
+Open the [player](https://mbrock.github.io/wisp/cassette/) and choose how
+to load your cassette. Decoding happens on your device.
 
-* **Save movie** opens the system share sheet where file sharing is
-  available (look for Save Video on iOS), or downloads the MP4.
 * **Photo library** reads either movie profile, both PNG formats and
-  full-size cassette JPEGs. **Open .tape** reads a raw v0.9.0 snapshot.
+  full-size cassette JPEGs.
+* **Open .tape** reads a raw v0.9.0 snapshot.
   For raw files the player computes a fingerprint, with no checksum to compare.
   The browser rejects tapes over 32 MiB, including the million-engine demo.
 * **Send to camera** loops the original packed checkpoint as high-contrast
@@ -39,6 +35,12 @@ the two waiting tasks. Receipt 42 is local and simulated.
   square in each quadrant. The camera reads this marked transfer screen,
   not a bare movie or still. Anyone who can see it can copy the tape.
   Scanning stops on success, cancel, hiding the page or after 90 seconds.
+
+For an example, choose **Night Orchard**. The browser recovers the native
+tape from the MP4, checks its SHA-256 and restores it in Wisp Wasm. Each
+ink wakes a separate copy of the two waiting tasks. Receipt 42 is local
+and simulated. **Save movie** opens the system share sheet where file
+sharing is available (look for Save Video on iOS), or downloads the MP4.
 
 To test locally, run `npm ci` in `web`, then `make pages` and
 `node --test web/cassette/{test,sandbox-test}.mjs` from the root with Node 24 and FFmpeg.

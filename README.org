@@ -37,11 +37,11 @@ Try [[file:web/town/README.md][Wisp Town]] with =make town=. Give two people sep
 the picture and ink desks of one edition. Restart the server between
 answers. The same editor wakes up and files a single numbered print.
 
-Play [[https://mbrock.github.io/wisp/cassette/][Night Orchard]] to resume a Wisp Town print shop from the pixels
-of a seven-second movie. Load a [[file:benchmarks/tapes/README.md][cassette]] from your photo library or
-transfer it between screens with a camera. Sail through a minefield in
-[[https://mbrock.github.io/wisp/cassette/#starwake][Starwake]] or answer a radio call in [[https://mbrock.github.io/wisp/cassette/#signal][Last Signal]]. Each PNG holds the whole
-program. The player runs a separate Wasm build with no host imports.
+Open the [[https://mbrock.github.io/wisp/cassette/][cassette player]] to load a [[file:benchmarks/tapes/README.md][cassette]] from your photo library,
+open a =.tape= file or scan another screen. Try [[https://mbrock.github.io/wisp/cassette/#starwake][Starwake]] or [[https://mbrock.github.io/wisp/cassette/#signal][Last Signal]]:
+each PNG holds the whole program. Choose Night Orchard to resume a Wisp
+Town print shop from a seven-second movie. The player runs a separate
+Wasm build with no host imports.
 
 Feel free to join the [[https://discord.gg/BeKtM3x687][Wisp Discord chat]] if you're interested
 in following the development work, hacking on the system, or
