@@ -118,6 +118,16 @@ and interrupted requests also fall back to a person without a paid retry.
 Each wait permits one optional TypeSafe call in addition to the Sol budget.
 Jev cannot answer free-text questions, approve a brief or save anything.
 
+Choose labels that distinguish the situations a person might describe.
+In one trial, we asked Jev 1.14.0 which layer to investigate, given “I care
+about database transactions and a second process reopening the file.” With
+just “Engine tickets”, “Fieldwork journal” and “Interactive transcript”, it
+picked **Engine tickets** with 98% probability and 82% preference support.
+Both checks passed. Describing late replies, SQLite commits and repeated
+button clicks in the respective labels led it to **Fieldwork journal**.
+Sol's own wording, “a saved prompt gets an answer”, led to a human handoff.
+The handler can't infer implementation details it never sees.
+
 ## A tape holds control, a journal holds evidence
 
 [The Lisp program](agent.wisp) owns the loop. Each `perform!` returns an

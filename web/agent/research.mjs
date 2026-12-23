@@ -38,7 +38,7 @@ export function inference(goal, [operation, question, remaining, canDelegate, ..
   const tools = [finish];
   if (remaining > 1) {
     if (codeMode) tools.push(question ? code : { ...code, description: code.description + `
-To let the user decide inside a calculation, bind the evidence with let* and call (choose "Which metric?" "Fresh process" "Extra job") in that same program. It suspends with the bindings visible, then returns the selected string. Give 2 or 3 distinct labels of at most 64 UTF-8 bytes. Include the selection in the final value. Up to four choices per program; waiting does not consume runtime.` });
+To let the user decide inside a calculation, bind the evidence with let* and call (choose "Which metric?" "Fresh process: a CLI starts for each file" "Extra job: a running server gets another request"). A delegated decision sees only the question, labels and user guidance or goal. Format each label as "Name: concrete situation where it matters", even for user-supplied names. Describe what happens to the user or system, not what you will investigate. Give 2 or 3 distinct labels of at most 64 UTF-8 bytes each. The program suspends with bindings visible to the user. Compare against the full returned label and include it in the final value. Up to four choices per program; waiting does not consume runtime.` });
     else tools.push(search, read);
     if (!question) tools.push(ask);
     if (canDelegate) tools.push(delegate);
