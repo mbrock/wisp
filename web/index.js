@@ -222,8 +222,10 @@ onload = async () => {
     const frame = document.querySelector("wisp-frame");
     try {
       const { startTranscript } = await import("./transcript.js");
+      const { renderer } = await import("./render.mjs");
       exec(ctx, await loadText("./transcript.wisp"));
-      startTranscript(frame, wispHost, cm, wisplang([]));
+      const printer = await renderer(await wispModule, loadText);
+      startTranscript(frame, wispHost, cm, wisplang([]), printer);
     } catch (error) {
       frame.textContent = `Cannot start the transcript: ${error.message}`;
       throw error;

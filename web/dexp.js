@@ -42,10 +42,11 @@ function describe(root, bindings) {
         bind(key, local);
       }
       env = local;
-    } else if (callee === "FN" || callee === "DEFUN" || callee === "DEFMACRO") {
+    } else if (callee === "FN" || callee === "CATCH" || callee === "DEFUN" || callee === "DEFMACRO") {
       env = new Map(env);
-      if (callee !== "FN") arg.dataset.role = "definition";
-      const params = callee === "FN" ? arg : body.shift();
+      const named = callee === "DEFUN" || callee === "DEFMACRO";
+      if (named) arg.dataset.role = "definition";
+      const params = named ? body.shift() : arg;
       if (params) for (const param of forms(params)) bind(param, env);
     } else if (callee === "COND") {
       for (const clause of [arg, ...body]) for (const expr of forms(clause)) visit(expr, env);
@@ -89,7 +90,7 @@ function layout(root) {
     if (node.matches(".cursor") && node.firstElementChild?.matches(".value:only-child")) {
       return choices(node.firstElementChild, label);
     }
-    if (!node.matches(".list") || !node.children.length) {
+    if (!node.matches(".list, .vector") || !node.children.length) {
       return [{ width: measure(node), height: 1 }];
     }
     const children = [...node.children];
@@ -105,11 +106,11 @@ function layout(root) {
     const n = parts.length;
     // Each alternative keeps a prefix together, then gives each remaining
     // child its own line. Definitions and binding tables always show rows.
-    const op = name(forms(node)[0]);
+    const op = node.matches(".list") && name(forms(node)[0]);
     let headers = [n, 2, 1];
     if (role === "bindings" || op === "DO" || op === "COND") headers = [1];
     else if (op === "DEFUN" || op === "DEFMACRO") headers = [3, 2, 1];
-    else if (op === "LET" || op === "LET*" || op === "WHEN" || op === "UNLESS") headers = [2, 1];
+    else if (["LET", "LET*", "WHEN", "UNLESS", "CATCH", "RESTART-CHOICE", "OFFER"].includes(op)) headers = [2, 1];
     else if (op === "QUOTE" || op === "BACKQUOTE") headers = [n];
     const plans = [];
     // Keep a run of short operands together below a long function name.

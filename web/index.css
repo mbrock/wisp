@@ -310,6 +310,9 @@ ins { text-decoration: none; }
 
 ::-webkit-scrollbar { display: none; }
 
+/* Editor-only conventions (promises, widgets, system browser) must not
+   reinterpret a transcript's literal data. */
+@scope (wisp-frame:not(.transcript)) {
 .string:before { content: '“'; }
 .string:after { content: '”'; }
 .string {
@@ -547,6 +550,7 @@ main > * { flex-shrink: 0; }
   content: "☑";
   color: limegreen;
   transform: scale(1.25);
+}
 }
 
 .wisp-debugger {

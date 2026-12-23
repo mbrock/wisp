@@ -24,7 +24,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.dexp .wisp.list {
+.dexp .wisp:is(.list, .vector) {
   display: inline-grid;
   align-items: start;
   justify-items: start;
@@ -38,8 +38,18 @@
   min-height: 1.45em;
   vertical-align: top;
 }
-.dexp .list[data-layout="1"] { grid-template-columns: auto; grid-auto-flow: row; }
-.dexp .list[data-layout="2"] { grid-template-columns: max-content 1fr; grid-auto-flow: row; }
+.dexp .wisp.vector { position: relative; border-radius: 0; }
+.dexp .vector::before, .dexp .vector::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  width: .24em;
+  border-block: 1px solid var(--bracket);
+}
+.dexp .vector::before { left: 0; }
+.dexp .vector::after { right: 0; }
+.dexp :is(.list, .vector)[data-layout="1"] { grid-template-columns: auto; grid-auto-flow: row; }
+.dexp :is(.list, .vector)[data-layout="2"] { grid-template-columns: max-content 1fr; grid-auto-flow: row; }
 .dexp .list[data-layout="3"] { grid-template-columns: max-content max-content 1fr; grid-auto-flow: row; }
 .dexp .list[data-layout="args"] { grid-template-columns: repeat(var(--args), max-content); grid-auto-flow: row; }
 .dexp [data-layout="args"] > :first-child,
@@ -51,10 +61,15 @@
 .dexp .symbol:is([data-package-name=WISP], [data-package-name=KEYWORD]) > .package-name { display: none; }
 .dexp .package-name::after,
 .dexp [data-package-name=KEYWORD] > .symbol-name::before { content: ":"; }
-.dexp .list[data-callee="WISP:QUOTE"],
-.dexp .list[data-callee="WISP:BACKQUOTE"] { border: none; padding: 0; column-gap: .08em; }
-.dexp [data-callee="WISP:QUOTE"] > [data-symbol-name=QUOTE] > * { display: none; }
-.dexp [data-callee="WISP:QUOTE"] > [data-symbol-name=QUOTE]::before { content: "′"; padding: 0; }
+.dexp .list:is([data-callee="WISP:QUOTE"], [data-callee="WISP:BACKQUOTE"], [data-callee="WISP:FUNCTION"]) {
+  border: none; padding: 0; column-gap: .08em;
+}
+.dexp [data-callee="WISP:QUOTE"] > [data-symbol-name=QUOTE]:first-child > *,
+.dexp [data-callee="WISP:BACKQUOTE"] > [data-symbol-name=BACKQUOTE]:first-child > *,
+.dexp [data-callee="WISP:FUNCTION"] > [data-symbol-name=FUNCTION]:first-child > * { display: none; }
+.dexp [data-callee="WISP:QUOTE"] > [data-symbol-name=QUOTE]:first-child::before { content: "′"; padding: 0; }
+.dexp [data-callee="WISP:BACKQUOTE"] > [data-symbol-name=BACKQUOTE]:first-child::before { content: "`"; }
+.dexp [data-callee="WISP:FUNCTION"] > [data-symbol-name=FUNCTION]:first-child::before { content: "#′"; }
 .dexp .string::before { content: "“"; }
 .dexp .string::after { content: "”"; }
 .dexp .wisp:is(.number, .string, [data-package-name=KEYWORD]) { color: var(--literal); }

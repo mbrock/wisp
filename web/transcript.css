@@ -42,7 +42,7 @@
 .history, .transcript aside { overflow: auto; scrollbar-color: #474f51 transparent; }
 .history { flex: 1; padding: 14px clamp(22px, 4vw, 70px) 30px; }
 .tools { color: var(--soft); justify-content: space-between; font: 12px var(--mono); white-space: pre; }
-.transcript :is(.tools, .process header, nav) button, .transcript .choose {
+.transcript :is(.tools, .process header, .condition summary, nav) button, .transcript .choose {
   border: none;
   padding: 5px 8px;
   color: var(--soft);
@@ -66,13 +66,24 @@
 .transcript .cmt-number, .transcript .cmt-atom { color: #a5caff; }
 .transcript .cmt-comment, .transcript .cm-placeholder { color: #929ea3; }
 .transcript .cmt-punctuation { color: #91a2aa; }
-.process > div, .section > div, .condition > div { margin-top: 14px; }
+.process > div:not(.listing), .section > div, .condition > div { margin-top: 14px; }
+.listing {
+  --bracket: #747f81;
+  --text: var(--ink);
+  font: 16px/1.5 var(--mono);
+  padding: 4px;
+  margin-inline: -4px;
+}
+.listing:not([hidden]) { display: flex; flex-direction: column; gap: 12px; align-items: start; }
+.listing .symbol[data-symbol-name="⦿"] { color: var(--gold); background: #533d1d; border-radius: 4px; }
 .process .process, .section, .condition { padding: 5px 0 5px 16px; border-left: 2px solid #525e63; border-bottom: none; }
 .condition { border-color: #e18f7d; }
 .condition > strong, .failure, .transcript [role=alert] { color: #ffad96; font-family: var(--mono); }
 .condition summary { color: var(--soft); margin-top: 5px; font-size: 13px; }
-.condition pre { font-size: 13px; padding: 10px; background: #0e1011; }
-.value, .result { display: flex; align-items: baseline; gap: 12px; }
+.condition :is(pre, .listing) { font-size: 13px; padding: 10px; margin: 6px 0; background: #0e1011; }
+.condition details:not([open]) .source { display: none; }
+.condition summary .source { margin-left: 10px; }
+.value:not(.wisp), .result { display: flex; align-items: baseline; gap: 12px; }
 .result::before { content: '⇒'; color: var(--mint); font: 18px var(--mono); }
 .transcript .object {
   background: #203f36; color: #a7f4d3; border: 1px solid #497d6b; font: 16px/1.5 var(--mono);
@@ -80,6 +91,9 @@
 }
 .transcript .object:enabled:hover { background: var(--mint); color: #0f3025; }
 .transcript .object:disabled { padding: 0; border: none; background: none; color: var(--mint); user-select: text; }
+.object.dexp { container-type: normal; --bracket: currentColor; }
+.object.dexp .wisp.value { color: inherit; max-width: 100%; }
+.object.dexp :is(.list, .vector) { display: inline-flex; flex-wrap: wrap; }
 .transcript small { color: var(--soft); font: 12px var(--mono); }
 .question { padding: 14px 18px; border-left: 2px solid var(--gold); background: #202324; }
 .question label { display: block; margin-bottom: 10px; font-weight: 550; }
@@ -123,7 +137,7 @@
   .tools button { flex-shrink: 0; }
   .process { padding: 12px 0 17px; }
   .process .process, .condition, .section { padding-left: 9px; }
-  .transcript pre { font-size: 14px; }
+  .transcript pre, .listing { font-size: 14px; }
   .question { padding: 12px; }
   .fields input { font-size: 16px; }
   .restart-prompt input { flex-basis: 100%; }

@@ -86,6 +86,8 @@
   (serve-file "dexp.js" "text/javascript"))
 (defroute ("GET" "dexp.css")
   (serve-file "dexp.css" "text/css"))
+(defroute ("GET" "render.mjs")
+  (serve-file "render.mjs" "text/javascript"))
 (defroute ("GET" "demo.wisp")
   (serve-file "demo.wisp" "application/wisp"))
 (defroute ("GET" "transcript.wisp")

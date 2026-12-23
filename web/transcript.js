@@ -1,3 +1,5 @@
+import { typeset } from "./dexp.js";
+
 // Pass data through the host's value bridge. Never splice an answer into code
 // or keep a pointer into the moving heap between turns.
 export function turn({ ctx, wasd }, action, id = null, value = null, now = Math.floor(performance.now())) {
@@ -70,7 +72,7 @@ function button(text, click, className) {
   return node;
 }
 
-export function startTranscript(frame, host, cm, language) {
+export function startTranscript(frame, host, cm, language, printer) {
   document.title = "Transcript · Wisp";
   const style = element("link");
   style.rel = "stylesheet";
@@ -103,15 +105,15 @@ export function startTranscript(frame, host, cm, language) {
   }
 
   function submit() {
-    const source = editor.state.doc.toString().trim();
-    if (source && dispatch("run", null, source)) {
+    const source = editor.state.doc.toString();
+    if (source.trim() && dispatch("run", null, source)) {
       edit("");
       $("#records").lastElementChild.scrollIntoView({ block: "nearest" });
     }
     return true;
   }
 
-  function code(source) {
+  function original(source) {
     const pre = element("pre");
     let cursor = 0;
     cm.highlight.highlightTree(language.language.parser.parse(source),
@@ -121,6 +123,23 @@ export function startTranscript(frame, host, cm, language) {
       });
     pre.append(source.slice(cursor));
     return pre;
+  }
+
+  function code(source, bar) {
+    const view = element("div", "listing");
+    view.innerHTML = printer.render(source);
+    if (!view.firstElementChild?.matches(".wisp")) return [original(source)];
+    const raw = original(source);
+    raw.hidden = true;
+    const toggle = button("Source", () => {
+      view.hidden = !view.hidden;
+      raw.hidden = !view.hidden;
+      toggle.textContent = view.hidden ? "DEXP" : "Source";
+    }, "source");
+    bar.append(toggle);
+    const comment = source.match(/^(?:\s*;[^\n]*\n)+/)?.[0];
+    if (comment) view.prepend(element("pre", "cmt-comment", comment.trimEnd()));
+    return [view, raw];
   }
 
   function question(id, kind, label, type) {
@@ -162,12 +181,17 @@ export function startTranscript(frame, host, cm, language) {
     if (kind === "process") {
       const bar = element("header");
       bar.append(element("b", null, `#${id}`), element("span", "status"));
-      if (!parent) bar.append(button("Edit", () => edit(label)));
+      node.append(bar);
+      if (parent) node.append(element("strong", null, label));
+      else {
+        node.append(...code(label, bar));
+        bar.append(button("Edit", () => edit(label)));
+      }
       bar.append(button("Stop", () => dispatch("stop", id), "stop"));
-      node.append(bar, parent ? element("strong", null, label) : code(label));
     } else if (kind === "condition") {
       const details = element("details");
-      details.append(element("summary", null, "Continuation"), code(detail));
+      const summary = element("summary", null, "Continuation");
+      details.append(summary, ...code(detail, summary));
       node.append(element("strong", null, label), details);
     } else if (kind === "section") {
       node.append(element("strong", null, label));
@@ -184,6 +208,16 @@ export function startTranscript(frame, host, cm, language) {
       node.append(question(id, kind, label, detail));
     } else if (kind === "result" || kind === "value") {
       const pick = button(label, () => dispatch("pick", picker, id), "object");
+      // Printed strings and opaque objects needn't round-trip. Only group
+      // plain collections; the whole presentation is still one pick by ID.
+      if (/^[([]/.test(label) && !/["#\\<]/.test(label)) {
+        const html = printer.render(label);
+        if (!html.startsWith("<pre>")) {
+          pick.classList.add("dexp");
+          pick.setAttribute("aria-label", label);
+          pick.innerHTML = html;
+        }
+      }
       node.append(pick, element("small", null, detail));
     } else if (kind === "answer" || kind === "live") {
       node.append(element("span", null, label), element("code", null, detail));
@@ -225,6 +259,8 @@ export function startTranscript(frame, host, cm, language) {
       const node = create(record);
       if (old) old.node.replaceWith(node);
       else (parent ? nodes.get(parent).node : $("#records")).append(node);
+      const listing = node.querySelector(".listing");
+      if (listing) typeset(listing);
       const item = { record, node, choose: node.querySelector(".choose"), object: node.querySelector(".object") };
       if (kind === "process") {
         item.link = button(`#${id}`, () => {
@@ -254,7 +290,8 @@ export function startTranscript(frame, host, cm, language) {
         node.dataset.state = link.dataset.state = status;
         node.querySelector(".status").textContent = status;
         node.querySelector(".stop").hidden = state !== "running";
-        link.replaceChildren(element("b", null, `#${id}`), element("span", null, label.split("\n").find(x => !x.startsWith(";"))), element("small", null, status));
+        const first = label.trim().split("\n").find(x => x.trim() && !x.trimStart().startsWith(";"));
+        link.replaceChildren(element("b", null, `#${id}`), element("span", null, first ?? label), element("small", null, status));
       }
     }
     $("#counts").textContent = `${waiting} waiting   /   ${running} running   /   ${finished} finished`;
@@ -319,6 +356,7 @@ export function startTranscript(frame, host, cm, language) {
   $("#run").onclick = submit;
   $("#clear").onclick = () => dispatch("clear");
   select(host.activeSystemId);
-  dispatch("run", null, "(apply #'+ '(8 13 20))");
+  dispatch("run", null, `(let ((scores '(8 13 20)))
+  (apply #'+ scores))`);
   dispatch("run", null, `(+ 1 (accept 'integer "Which number should I increment?"))`);
 }

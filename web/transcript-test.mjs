@@ -5,12 +5,14 @@ import { argv } from "node:process";
 import { Wisp, WASD } from "./wisp.js";
 import WASI from "./wasi.js";
 import { turn } from "./transcript.js";
+import { renderer } from "./render.mjs";
 import { addition, receipt } from "./essay/examples.mjs";
 
 const path = argv[2] ?? new URL("../core/zig-out/bin/wisp.wasm", import.meta.url);
 const wasi = new WASI();
 const wasd = new WASD();
-const { instance } = await WebAssembly.instantiate(await readFile(path), {
+const module = await WebAssembly.compile(await readFile(path));
+const instance = await WebAssembly.instantiate(module, {
   wasi_snapshot_preview1: wasi.exports(), dom: wasd.exports(),
 });
 wasi.setMemory(instance.exports.memory);
@@ -32,6 +34,30 @@ function settle(...event) {
 const run = code => settle("run", null, code);
 const last = kind => records.findLast(r => r[2] === kind);
 const result = () => last("result")[3];
+
+// Multiple forms are data, even when one looks like a command to the editor.
+const printer = await renderer(module);
+const html = printer.render(`; [ # "\n(:button "<img>&" (:input todo done))
+  (error :never-called) [(:section #:local) (:article <tag>)]`);
+for (const name of ["BUTTON", "INPUT", "TODO", "DONE", "ERROR", "LOCAL"]) {
+  assert.match(html, new RegExp(`data-symbol-name="${name}"`));
+}
+assert.match(html, /&lt;img&gt;&amp;/);
+assert.match(html, /data-symbol-name="&lt;TAG&gt;"/);
+assert.doesNotMatch(html, /<(?!\/?span\b)|onclick|wisp-widget/);
+assert.match(printer.render(`x) (error :injected) ("<img>")`), /^<pre>.*&lt;img&gt;.*<\/pre>$/);
+for (const bad of ["(+ 1", "[", '"unfinished', "#<opaque>"]) {
+  assert.match(printer.render(bad), /^<pre>/);
+  run(bad);
+  assert.equal(last("process")[3], bad);
+  assert.match(last("condition")[3], /UNREADABLE-INPUT/);
+  assert.match(printer.render(last("condition")[4]), /data-symbol-name="⦿"/);
+  settle("source", last("restart")[0], "42");
+  assert.equal(result(), "42");
+}
+assert.match(printer.render(receipt), /data-callee="WISP:LET"/);
+printer.close();
+settle("clear");
 
 run(`(with-section "Log" (print 9) (read-string "Name"))`);
 const name = last("input")[0];

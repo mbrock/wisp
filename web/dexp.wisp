@@ -66,15 +66,29 @@
     (idom-open-end!)
     (idom-close! "input")))
 
+;; The editor's widgets are commands, not reader syntax. The static printer
+;; only reads its argument, and the binding covers every nested expression.
+(defparameter *read-only-dexp* nil)
+
+(defun render-source (source)
+  (binding ((*read-only-dexp* t))
+    (try (let ((forms (read-many-from-string source)))
+           (when forms
+             (for-each forms #'render-sexp)
+             1))
+      (catch (problem resume) nil))))
+
+(defun dexp-package-name (symbol)
+  (let ((package (symbol-package symbol)))
+    (if package (package-name package) "#")))
+
 (defun render-sexp (sexp)
   (cond
     ((nil? sexp)
-     (tag :div '((:class "wisp value list")) nil))
+     (tag (if *read-only-dexp* :span :div) '((:class "wisp value list")) nil))
     ((symbol? sexp)
      (tag :span `((:class "wisp value symbol")
-                  (:data-package-name
-                   ,(package-name
-                     (symbol-package sexp)))
+                  (:data-package-name ,(dexp-package-name sexp))
                   (:data-symbol-name
                    ,(symbol-name sexp))
                   (:data-function-kind
@@ -83,27 +97,28 @@
                             "jet" "fun")
                         "")))
           (cond
-            ((eq? sexp 'todo)
+            ((and (not *read-only-dexp*) (eq? sexp 'todo))
              (tag :input '((:type "checkbox")) nil))
-            ((eq? sexp 'done)
+            ((and (not *read-only-dexp*) (eq? sexp 'done))
              (tag :input '((:type "checkbox")
                            (:checked "checked")) nil))
             (t
              (do
               (tag :span '((:class "package-name"))
-                   (text (package-name (symbol-package sexp))))
+                   (text (dexp-package-name sexp)))
               (tag :span '((:class "symbol-name"))
                    (text (symbol-name sexp))))))))
     ((pair? sexp)
      (let ((callee (head sexp)))
        (cond
-         ((eq? callee :button)
+         ((and (not *read-only-dexp*) (eq? callee :button))
           (render-button-widget sexp))
-         ((eq? callee :input)
+         ((and (not *read-only-dexp*) (eq? callee :input))
           (render-input-widget sexp))
          (t
           (let ((tag-type
                   (cond
+                    (*read-only-dexp* :span)
                     ((eq? callee :section) :section)
                     ((eq? callee :article) :article)
                     (t :div))))
@@ -112,8 +127,7 @@
                    (:data-callee
                     ,(if (symbol? callee)
                          (string-append
-                          (package-name
-                           (symbol-package callee))
+                          (dexp-package-name callee)
                           ":"
                           (symbol-name callee))
                        "")))
@@ -125,7 +139,7 @@
      (tag :span '((:class "wisp value number"))
           (text (print-to-string sexp))))
     ((eq? 'vector (type-of sexp))
-     (tag :div '((:class "wisp value vector"))
+     (tag (if *read-only-dexp* :span :div) '((:class "wisp value vector"))
           (render-vector-contents sexp 0)))
     ((eq? 'function (type-of sexp))
      (tag :i ()
@@ -134,7 +148,8 @@
               (text "#<FUNCTION>")) ))
     ((eq? 'external (type-of sexp))
      (tag :i ()
-          (text "EXTERN")))))
+          (text "EXTERN")))
+    (*read-only-dexp* (error :unprintable))))
 
 (defun render-list-contents (sexp)
   (unless (nil? sexp)

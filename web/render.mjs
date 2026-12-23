@@ -1,13 +1,16 @@
-import { readFileSync } from "node:fs";
 import { Wisp, WASD } from "./wisp.js";
 import WASI from "./wasi.js";
 
-const text = name => readFileSync(new URL(name, import.meta.url), "utf8");
+async function text(name) {
+  const { readFile } = await import("node:fs/promises");
+  return readFile(new URL(name, import.meta.url), "utf8");
+}
+
 export const escape = s => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
-// Stream DEXP to HTML instead of patching a DOM. Only render trusted
-// program forms here, never source submitted by a visitor.
-export async function renderer(module) {
+// Stream the editor's DEXP into HTML in a separate image. Only the printer
+// itself is evaluated. A submitted program crosses the bridge as a string.
+export async function renderer(module, load = text) {
   const wasi = new WASI(), host = new WASD();
   let html;
   const read = (p, n) => ctx.getString(p, n);
@@ -33,14 +36,21 @@ export async function renderer(module) {
     }
   }
   evaluate(`(set-symbol-function! 'print (fn (x &optional stream) x))`);
-  evaluate(text("js.wisp"));
-  evaluate(text("dexp.wisp"));
+  evaluate(await load("./js.wisp"));
+  evaluate(await load("./dexp.wisp"));
+  const name = "RENDER-SOURCE";
+  const pkg = ctx.allocString("WISP"), fn = ctx.allocString(name);
   return {
     render(source) {
       html = "";
-      evaluate(`(render-sexp '${source})`);
-      return html;
+      if (ctx.api.wisp_call_package_function(
+        ctx.heap, pkg, 4, fn, name.length, ctx.newv08(source)
+      ) === 1) return html;
+      return `<pre>${escape(source)}</pre>`;
     },
-    close: () => ctx.close(),
+    close() {
+      ctx.free_0(pkg, fn);
+      ctx.close();
+    },
   };
 }
