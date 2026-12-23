@@ -21,7 +21,7 @@ function encode(rows) {
         pos = bytes.writeUInt32LE(0x80000000 + length, pos);
         pos += bytes.write(field, pos);
       } else {
-        if (!Number.isInteger(field) || field < 0 || field >= 0x80000000) throw Error("Expected a fixnum.");
+        if (!Number.isInteger(field) || field < 0 || field >= 0x40000000) throw Error("Expected a nonnegative fixnum.");
         pos = bytes.writeUInt32LE(field, pos);
       }
     }
@@ -41,7 +41,7 @@ export function chosen(wait, index) {
 export async function runPolicy({ question, options, policy }, signal) {
   const rows = encode(options.map((label, i) => [i, question, label]));
   const saved = policy.image && { image: policy.image, input: rows.toString("base64") };
-  const program = `(%serve-decisions\n${policy.source}\n(send! :library (vector "policy" "start")))`;
+  const program = `(%serve-decisions\n${policy.source}\n)`;
   const result = await runCode(program, signal, { saved, decision: { rows: saved ? null : rows, options: options.map(String) } });
   if (!result.image) return { error: result.failed ? result.text : "Expected a decision handler." };
   return result;

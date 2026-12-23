@@ -41,12 +41,9 @@
     (ecase state
       (:done (vector 0 (engine-value *author*)))
       (:blocked
-        (do (set! *claim* (find-claim (parked-tasks *desk*)))
+        (do (set! *claim* (some? #'claim-operation! (parked-tasks *desk*)))
             (assert *claim*)
             (operation-request *claim*))))))
-
-(defun find-claim (tasks)
-  (when tasks (or (claim-operation! (head tasks)) (find-claim (tail tasks)))))
 
 (defun open-desk (&optional code-mode)
   (set! *code-mode* code-mode)

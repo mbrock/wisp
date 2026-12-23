@@ -18,8 +18,22 @@ const instance = await WebAssembly.instantiate(module, {
 wasi.setMemory(instance.exports.memory);
 const ctx = new Wisp(instance);
 wasd.setWisp(ctx);
+for (const n of [-1073741824, -1, 0, 1073741823]) {
+  assert.equal(wasd.convert(n), ctx.read(String(n)) >>> 0);
+  assert.equal(wasd.convertFromWisp(wasd.convert(n)), n);
+}
+for (const n of [-1073741825, 1073741824]) assert.throws(() => wasd.convert(n), RangeError);
+
+// The playground passes a list of forms through the DOM patch callback.
+// Its tagged word must not be range-checked as a JavaScript integer.
+const draw = ctx.exec(`(defvar *drawn* nil)
+  (make-pinned-value (fn (forms) (set! *drawn* (head forms))))`);
+wasd.exports().patch(wasd.newExt({ firstChild: null }), draw, ctx.read("(-42)"));
+ctx.freePin(draw);
+assert.equal(wasd.convertFromWisp(ctx.exec("*drawn*")), -42);
+
 const source = await readFile(new URL("transcript.wisp", import.meta.url), "utf8");
-assert.equal(ctx.api.wisp_eval(ctx.heap, ctx.read(`(do ${source}\n 1)`), 0), 1);
+ctx.exec(source);
 let records, now = 0;
 function send(action, id, value) {
   const [delay, view] = turn({ ctx, wasd }, action, id, value, now);
@@ -111,6 +125,16 @@ assert.equal(last("decision")[3], "Manual");
 assert.equal(last("decision")[1], last("section")[0]);
 settle("decide", last("decision")[0], 2);
 assert.equal(result(), "(7 2)");
+settle("clear");
+
+// The preview stops at cycles. Picking it still returns the original object.
+run(`(let ((x (list -3)))
+       (setf (tail x) x)
+       (present x 'ring)
+       (eq? x (accept 'ring "Pick a cycle")))`);
+assert.equal(last("value")[3], "(-3 . #<cycle>)");
+settle("pick", last("accept")[0], last("value")[0]);
+assert.equal(result(), "T");
 settle("clear");
 
 run(`(let ((x (read-line))) (wait-for-button x) (read))`);

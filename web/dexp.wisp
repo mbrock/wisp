@@ -19,7 +19,7 @@
           ""))
 
 (defmacro tag (tag-symbol attrs &rest body)
-  (let ((tag-name-var (fresh-symbol!)))
+  (let ((tag-name-var (gensym)))
     `(let ((,tag-name-var (symbol-name ,tag-symbol)))
        (idom-open-start! ,tag-name-var)
        (for-each ,attrs
@@ -401,12 +401,6 @@
 (defvar *widget-pins* nil)
 (defparameter *widget-resume* nil)
 
-(defun take-list (n xs)
-  (if (or (eq? n 0) (nil? xs))
-      nil
-    (cons (head xs)
-          (take-list (- n 1) (tail xs)))))
-
 (defun pin-widget-callback (callback)
   (let ((pin (make-pinned-value callback)))
     (do
@@ -526,8 +520,7 @@
                     (system-browser-symbol-matches?
                      candidate query))))
          (shown-symbols
-          (take-list *system-browser-limit*
-                     matching-symbols)))
+          (take *system-browser-limit* matching-symbols)))
     (list
      'system-browser
      (cons
@@ -635,14 +628,6 @@
 (defun interactive-condition-retry (report)
   (head (tail (tail (tail report)))))
 
-(defun find-dev-ticket (number tickets)
-  (if (nil? tickets)
-      nil
-    (let ((entry (head tickets)))
-      (if (eq? number (head entry))
-          entry
-        (find-dev-ticket number (tail tickets))))))
-
 (defun dev-tickets ()
   (map
    (fn (entry)
@@ -673,7 +658,7 @@
          *dev-tickets*)))
 
 (defun take-dev-ticket! (number)
-  (let ((entry (find-dev-ticket number *dev-tickets*)))
+  (let ((entry (assoc number *dev-tickets*)))
     (if entry
         (returning entry
           (set! *dev-tickets*

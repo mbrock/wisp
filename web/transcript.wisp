@@ -14,13 +14,13 @@
   `(%at-place (%emit "section" ,title) (fn () ,@body)))
 
 (defun live! (name value)
-  (%emit "live" name (print-to-string value))
+  (%emit "live" name (describe-value value))
   value)
 
 (defun present (object &optional type)
   (let ((name (or type (type-of object))))
     (assert (symbol? name))
-    (%emit "value" (print-to-string object) (print-to-string name) (cons name object))
+    (%emit "value" (describe-value object) (describe-value name) (cons name object))
     object))
 
 (defun spawn-view! (title thunk) (%emit "spawn" title nil thunk))
@@ -40,23 +40,23 @@
 (defun %attend (body)
   (try (call body)
     (catch (problem resume)
-      (let* ((context (try (print-to-string (show-ktx resume))
+      (let* ((context (try (describe-value (show-ktx resume))
                         (catch (e k) "Context unavailable")))
-             (place (%emit "condition" (print-to-string problem) context))
+             (place (%emit "condition" (describe-value problem) context))
              (answer (%at-place place (fn () (%ask-value "restart" "Supply a value" nil)))))
         (if (eq? :retry (head answer))
             (%attend body)
           (%attend (fn () (call resume (second answer)))))))))
 
 (defun %ask-value (kind label type)
-  (let* ((reply (%emit kind label (when type (print-to-string type)) type))
+  (let* ((reply (%emit kind label (when type (describe-value type)) type))
          (action (head reply)))
     (if (eq? action :source)
         (let ((value (%attend (fn () (%read-source (second reply))))))
           (if (or (not type) (eq? (type-of value) type))
               (list :value value)
-            (do (text (string-append "Expected " (print-to-string type)
-                        ", got " (print-to-string (type-of value)) "."))
+            (do (text (string-append "Expected " (describe-value type)
+                        ", got " (describe-value (type-of value)) "."))
                 (%ask-value kind label type))))
       reply)))
 
@@ -85,7 +85,7 @@
 (defun %transcript-decision (request resume raise)
   (binding ((*place* (tail (head (last request)))))
     (let* ((q (head request))
-           (key (%emit "decision" (if (string? q) q (print-to-string q))
+           (key (%emit "decision" (if (string? q) q (describe-value q))
                         (vector-from-list (decision-presentations request)))))
       (call resume (decision-pick request key)))))
 
@@ -93,10 +93,8 @@
 ;; would see its caller's place when PRINT suspends a nested section.
 (defun %at-place (place thunk)
   (binding ((*place* place))
-    (call-with-effect-handler :stdout
-      (fn () (call-with-effect-handler :stdin
-               (fn () (call-with-effect-handler :decision thunk #'%place-decision))
-               #'%input)) #'%output)))
+    (with-handlers ((:stdout #'%output) (:stdin #'%input) (:decision #'%place-decision))
+      (call thunk))))
 
 (defun %conversation (place thunk)
   (fn () (call-with-effect-handler :decision
@@ -109,45 +107,43 @@
 (defvar *next-record* 0)
 (defvar *changed* nil)
 
-(defun %view (entry) (vector-get entry 0))
-(defun %id (entry) (vector-get (%view entry) 0))
-(defun %parent (entry) (vector-get (%view entry) 1))
-(defun %kind (entry) (vector-get (%view entry) 2))
-(defun %data (entry) (vector-get entry 1))
-(defun %owner (entry) (vector-get entry 2))
-(defun %family (entry) (vector-get entry 3))
+(deflayout entry view data owner family)
+(deflayout view id parent kind label detail)
+(deflayout family live)
+
+(defun %id (entry) (view-id (entry-view entry)))
+(defun %parent (entry) (view-parent (entry-view entry)))
+(defun %kind (entry) (view-kind (entry-view entry)))
+(defun %label (entry) (view-label (entry-view entry)))
 
 (defun %lookup (id)
-  (let ((hit (find *transcript* (fn (entry) (eq? id (%id entry))))))
-    (when hit (head hit))))
+  (head (find *transcript* (fn (entry) (eq? id (%id entry))))))
 
 ;; A submission and all its descendants share one live process count.
 ;; A child can outlive the process that printed its enclosing section.
 (defun %record (parent kind label detail value)
-  (set! *next-record* (+ 1 *next-record*))
+  (inc! *next-record*)
   (let* ((owner (when parent (%lookup parent)))
-         (family (if owner (%family owner) (vector 0)))
-         (entry (vector (vector *next-record* parent kind label detail) value owner family)))
-    (set! *transcript* (cons entry *transcript*))
+         (family (if owner (entry-family owner) (make-family 0)))
+         (entry (make-entry (make-view *next-record* parent kind label detail) value owner family)))
+    (push! entry *transcript*)
     (set! *changed* t)
     entry))
 
 (defun %update (entry kind label detail value)
-  (vector-set! entry 0 (vector (%id entry) (%parent entry) kind label detail))
-  (vector-set! entry 1 value)
+  (setf (entry-view entry) (make-view (%id entry) (%parent entry) kind label detail))
+  (setf (entry-data entry) value)
   (set! *changed* t))
 
 (defun %start (parent title thunk)
-  (let* ((entry (%record parent "process" title "running" nil))
-         (family (%family entry)))
-    (vector-set! family 0 (+ 1 (vector-get family 0)))
-    (vector-set! entry 1 (spawn! *transcript-deck* (%conversation (%id entry) thunk)))
+  (let ((entry (%record parent "process" title "running" nil)))
+    (inc! (family-live (entry-family entry)))
+    (setf (entry-data entry) (spawn! *transcript-deck* (%conversation (%id entry) thunk)))
     (%id entry)))
 
 (defun %end-process (entry state)
-  (let ((family (%family entry)))
-    (vector-set! family 0 (- (vector-get family 0) 1))
-    (%update entry "process" (vector-get (%view entry) 3) state nil)))
+  (dec! (family-live (entry-family entry)))
+  (%update entry "process" (%label entry) state nil))
 
 (defun %submit (source)
   (%start nil source (fn () (%read-source source))))
@@ -159,7 +155,7 @@
   (let ((slot (find *transcript*
                 (fn (e) (and (eq? parent (%parent e))
                              (equal? "live" (%kind e))
-                             (equal? label (vector-get (%view e) 3)))))))
+                             (equal? label (%label e)))))))
     (if slot (%update (head slot) "live" label detail nil)
       (%record parent "live" label detail nil))
     nil))
@@ -180,7 +176,7 @@
 ;; Each wait has its own record, even when the next prompt is identical.
 ;; Validate both the question and the selected presentation at delivery.
 (defun %reply (entry action input)
-  (with-vector-elements (%view entry) (id parent kind label type)
+  (with-vector-elements (entry-view entry) (id parent kind label type)
     (let* ((restart (equal? kind "restart"))
            (picker (or restart (equal? kind "accept")))
            (record (when (and picker (equal? action "pick")) (%lookup input)))
@@ -189,43 +185,43 @@
            (reply
              (cond (option input)
                    ((and record (includes? '("value" "result") (%kind record))
-                         (or restart (eq? (head (%data entry)) (head (%data record)))))
-                    (list :value (tail (%data record))))
+                         (or restart (eq? (head (entry-data entry)) (head (entry-data record)))))
+                    (list :value (tail (entry-data record))))
                    ((and picker (equal? action "source")) (list :source input))
                    ((and restart (equal? action "retry")) (list :retry))
                    ((and (equal? kind "button") (equal? action "click")) t)
                    ((and (equal? kind "input") (equal? action "input")) input))))
-      (when (and reply (complete-operation! (tail (%data entry)) reply))
+      (when (and reply (complete-operation! (tail (entry-data entry)) reply))
         (%update entry "answer" label
           (cond (option (vector-get (head option) 1))
-                (record (vector-get (%view record) 3))
+                (record (%label record))
                 ((equal? action "retry") "Retry")
                 ((equal? action "click") nil)
                 (t input)) nil)))))
 
 (defun %under? (entry root)
-  (or (eq? entry root) (and (%owner entry) (%under? (%owner entry) root))))
+  (or (eq? entry root) (and (entry-owner entry) (%under? (entry-owner entry) root))))
 
 (defun %stop (root)
   (for-each *transcript*
     (fn (e)
       (when (%under? e root)
-        (cond ((and (equal? (%kind e) "process") (%data e))
-               (do (cancel-engine! (%data e)) (%end-process e "stopped")))
+        (cond ((and (equal? (%kind e) "process") (entry-data e))
+               (cancel-engine! (entry-data e)) (%end-process e "stopped"))
               ((%question? (%kind e))
-               (%update e "answer" (vector-get (%view e) 3) "Cancelled" nil)))))))
+               (%update e "answer" (%label e) "Cancelled" nil)))))))
 
 (defun %clear-finished ()
-  (set! *transcript* (filter *transcript* (fn (e) (< 0 (vector-get (%family e) 0)))))
+  (set! *transcript* (filter *transcript* (fn (e) (< 0 (family-live (entry-family e))))))
   (set! *changed* t))
 
 (defun %finish-process (task)
   (let* ((entry (head (find *transcript*
-                        (fn (e) (and (equal? (%kind e) "process") (eq? (%data e) task))))))
+                        (fn (e) (and (equal? (%kind e) "process") (eq? (entry-data e) task))))))
          (value (engine-value task)) (ok (eq? :done (engine-state task))))
     (%end-process entry (if ok "done" "failed"))
     (%record (%id entry) (if ok "result" "failure")
-      (print-to-string value) (print-to-string (type-of value))
+      (describe-value value) (describe-value (type-of value))
       (when ok (cons (type-of value) value)))))
 
 (defun %turns (now fuel)
@@ -252,4 +248,4 @@
       (vector delay
         (when *changed*
           (set! *changed* nil)
-          (apply #'vector (map #'%view (reverse *transcript*))))))))
+          (vector-from-list (map (fn (e) (entry-view e)) (reverse *transcript*))))))))

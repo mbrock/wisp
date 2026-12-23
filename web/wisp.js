@@ -184,6 +184,16 @@ export class Wisp {
     return this.api.wisp_eval(this.heap, exp, 10000) >>> 0;
   }
 
+  exec(code) {
+    // FN expands its whole body. Load top-level forms in order so a macro
+    // defined by one form is available when the next form expands.
+    const src = this.read(`(with-simple-error-handler (fn () (eval '(do\n${code}\n))))`);
+    const run = this.api.wisp_run_init(this.heap, src);
+    const result = this.api.wisp_run_eval(this.heap, run, 8_000_000) >>> 0;
+    if (result === this.sys.zap) throw new Error("Wisp evaluation failed");
+    return result;
+  }
+
   snapshot() {
     const tidyResult = this.api.wisp_heap_tidy(this.heap) >>> 0;
     if (tidyResult === this.sys.zap) {
@@ -293,7 +303,8 @@ export class WASD {
 
   convert(x) {
     if (Number.isInteger(x)) {
-      return x;
+      if (x < -0x40000000 || x >= 0x40000000) throw new RangeError("Outside Wisp fixnum range");
+      return x & 0x7fffffff;
     } else if (typeof x === "string") {
       return this.wisp.newv08(x);
     } else if (Array.isArray(x)) {
@@ -316,10 +327,24 @@ export class WASD {
     return words;
   }
 
+  callPinned(pin, word) {
+    const { api, heap, sys } = this.wisp;
+    const args = api.wisp_cons(heap, word, sys.nil);
+    const outer = this.activeCallback;
+    this.activeCallback = {};
+    try {
+      const result = api.wisp_call(heap, pin, args);
+      if ("error" in this.activeCallback) throw this.activeCallback.error;
+      return this.convertFromWisp(result);
+    } finally {
+      this.activeCallback = outer;
+    }
+  }
+
   convertFromWisp(x) {
     x = x >>> 0;
     if (0 === (x & ((1 << 31) >>> 0))) {
-      return x;
+      return (x << 1) >> 1;
     } else if (x === this.wisp.sys.nil) {
       return null;
     } else if (x === this.wisp.sys.t) {
@@ -344,19 +369,7 @@ export class WASD {
         }
         return y;
       } else if (tag === tags.pin) {
-        const callback = (data) => {
-          const { api, heap, sys } = this.wisp;
-          const args = api.wisp_cons(heap, this.convert(data), sys.nil);
-          const outer = this.activeCallback;
-          this.activeCallback = {};
-          try {
-            const result = api.wisp_call(heap, x, args);
-            if ("error" in this.activeCallback) throw this.activeCallback.error;
-            return this.convertFromWisp(result);
-          } finally {
-            this.activeCallback = outer;
-          }
-        };
+        const callback = data => this.callPinned(x, this.convert(data));
         callback.release = () => this.wisp.freePin(x);
         return callback;
       } else if (tag === tags.duo) {
@@ -447,17 +460,10 @@ export class WASD {
       },
 
       patch: (elementId, funptr, data) => {
-        try {
-          let element = this.convertFromWisp(elementId);
-          let fun = this.convertFromWisp(funptr);
-
-          // The outer web jet inhibits collection during synchronous reentry.
-          idom.patch(element, fun, data);
-
-          return 0;
-        } catch (e) {
-          throw e;
-        }
+        // DATA is already a Wisp word. The outer jet keeps it stationary
+        // during the synchronous patch, even when it points to a Lisp list.
+        idom.patch(this.convertFromWisp(elementId), () => this.callPinned(funptr, data));
+        return 0;
       },
 
       open_start: (tagptr, taglen) => {

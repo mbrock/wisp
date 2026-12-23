@@ -28,20 +28,6 @@ import { typeset } from "./dexp.js";
 const systems = new Map();
 let nextSystemId = 1;
 
-function exec(ctx, code) {
-  const src = ctx.read(`
-      (with-simple-error-handler (fn () (do
-         ${code}
-      )))`);
-  const run = ctx.api.wisp_run_init(ctx.heap, src);
-  const x = ctx.api.wisp_run_eval(ctx.heap, run, 8_000_000) >>> 0;
-
-  if (x === ctx.sys.zap) {
-    throw new Error("Wisp evaluation failed");
-  }
-  return x;
-}
-
 async function newSystem({ snapshot, bindings, parentId = null } = {}) {
   const wasi = new WASI();
   const wasd = bindings ? bindings.cloneBindings() : new WASD();
@@ -127,7 +113,7 @@ const wispHost = {
 
     // Exercise the restored reader, evaluator, package, and
     // function tables before reporting a healthy child.
-    exec(child.ctx, "(length '(little fork awake))");
+    child.ctx.exec("(length '(little fork awake))");
 
     return {
       id: child.id,
@@ -142,10 +128,7 @@ const wispHost = {
     if (!system) {
       throw new Error(`unknown Wisp system ${systemId}`);
     }
-    const result = exec(
-      system.ctx,
-      `(print-to-string (do ${code}))`
-    );
+    const result = system.ctx.exec(`(print-to-string (do ${code}))`);
     return system.wasd.convertFromWisp(result);
   },
 
@@ -223,7 +206,7 @@ onload = async () => {
     try {
       const { startTranscript } = await import("./transcript.js");
       const { renderer } = await import("./render.mjs");
-      exec(ctx, await loadText("./transcript.wisp"));
+      ctx.exec(await loadText("./transcript.wisp"));
       const printer = await renderer(await wispModule, loadText);
       startTranscript(frame, wispHost, cm, wisplang([]), printer);
     } catch (error) {
@@ -237,8 +220,8 @@ onload = async () => {
   const dexpcode = await loadText("./dexp.wisp");
   const democode = await loadText("./demo.wisp");
 
-  exec(ctx, basecode);
-  exec(ctx, dexpcode);
+  ctx.exec(basecode);
+  ctx.exec(dexpcode);
 
   const forms = ctx.readMany(democode);
 

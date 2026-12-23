@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { Worker } from "node:worker_threads";
 import { tapeReader } from "../press/fork.mjs";
-import { chosen, runCode } from "./code.mjs";
+import { chosen, runCode, runPolicy } from "./code.mjs";
 import { Conflict, desk } from "./desk.mjs";
 import { decision, inference } from "./research.mjs";
 
@@ -162,6 +162,13 @@ test("a guest can combine reads across GC without passing library text to the re
   assert.deepEqual(result.calls.at(-1), { request: ["samples", "changes-1000", "deno"], rows: 12, bytes: 144 });
 });
 
+test("a guest can update a field defined earlier in the same submission", async () => {
+  const result = await runCode(`
+    (deflayout basket count)
+    (let ((b (make-basket 41))) (inc! (basket-count b)) (basket-count b))`);
+  assert.equal(result.text, "42");
+});
+
 test("only validated library requests leave a disposable guest", async () => {
   const first = await runCode('(write "search") (defun guest-only () 42) (guest-only)');
   assert.deepEqual(first, { action: "result", text: "42", calls: [] });
@@ -310,6 +317,40 @@ test("a choice travels with its closure, forks after answering, and returns once
   assert.throws(() => copy.answer("c", { ...second, action: "choose", index: 0 }), Conflict);
   copy.close();
   resumed.close();
+});
+
+test("a saved loop forgets finished turns and forks the unfinished collection", async () => {
+  const stop = start => runCode(`
+    (collecting
+      (emit! :start)
+      (iterate next ((i ${start}) (sum 0))
+        (if (eq? i 0) (emit! sum)
+          (let* ((j (- i 1))
+                 (count (or (not (eq? i 500)) (equal? "Yes" (choose "Count 500?" "Yes" "No")))))
+            (call next j (if count (+ sum i) sum)))))
+      (emit! :end))`, undefined, { canChoose: true });
+  const first = await stop(500), later = await stop(1500);
+  for (const wait of [first, later]) assert.equal(wait.question, "Count 500?", wait.text);
+  assert.equal(Buffer.from(later.image, "base64").length, Buffer.from(first.image, "base64").length);
+  for (const [index, sum] of [[0, 1125750], [1, 1125250]]) {
+    const result = await runCode(null, undefined, { saved: chosen(later, index) });
+    assert.equal(result.text, `(:START ${sum} :END)`);
+  }
+});
+
+test("stateless policy tapes do not retain the questions they answered", async () => {
+  const policy = { source: "(fn (q xs) (head xs))" };
+  let size;
+  for (let turn = 0; turn < 4; turn++) {
+    const question = `retention-probe-${turn}`;
+    const result = await runPolicy({ question, options: ["Yes", "No"], policy });
+    assert.equal(result.index, 0, result.error);
+    policy.image = result.image;
+    const bytes = Buffer.from(result.image, "base64");
+    assert.ok(!bytes.includes("retention-probe-"));
+    size ??= bytes.length;
+    assert.equal(bytes.length, size);
+  }
 });
 
 test("nested decision handlers can ask outward, decline and resume with their scope intact", async () => {

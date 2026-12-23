@@ -56,5 +56,6 @@ if (workerData.image) {
   const boot = read("../../core/boot.core");
   if (!vm.restore(copy(boot), boot.length) || evaluate(vm.run_form, read("code.wisp")) !== 0)
     throw Error("Could not load Code Mode");
-  report(evaluate(vm.run_code, Buffer.from(`(with-library (fn ()\n${workerData.source}\n))`)));
+  // Delay expansion until earlier top-level definitions have run.
+  report(evaluate(vm.run_code, Buffer.from(`(with-library (fn () (eval '(do\n${workerData.source}\n))))`)));
 }

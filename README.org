@@ -113,6 +113,10 @@ make
 make test
 #+END_SRC
 
+See [[file:LANGUAGE.md][Writing Wisp]] for examples of resumable loops, collecting output,
+named vector fields, destructuring, sequence operations and text. The
+[[file:etc/pretty.wisp][2022 layout experiment]] now runs in Wisp as part of =make test=.
+
 * Engines and decisions
 
 An engine can pause in the middle of computation or wait for an answer.

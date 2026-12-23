@@ -94,11 +94,6 @@
 (defun add-header! (key value)
   (js-call (response-headers) "append" key value))
 
-(defun drop (n xs)
-  (if (eq? n 0)
-      xs
-    (drop (- n 1) (tail xs))))
-
 (defun cgi-read-headers! (reader)
   (let ((line (await (js-call reader "readString" "\n"))))
     (when (> (string-length line) 2)

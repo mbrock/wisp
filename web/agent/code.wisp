@@ -9,31 +9,22 @@
            (reply (send! :library (vector-from-list fields))))
       (call resume (decision-at request (second (head reply))))))
 
-  ;; In a separate heap, each answer suspends the policy until the next
-  ;; question. The closure, including its local state, travels on that tape.
-  (defun %serve-decisions (policy rows)
+  (defun %policy-reply (policy rows)
     (let* ((answer (call policy (second (head rows)) (map #'third rows)))
            (pick (if (and answer (integer? (third (head rows))))
-                     (do (assert (integer? answer)) (print-to-string answer)) answer))
-           (reply (if pick (vector "policy" "pick" pick) (vector "policy" "pass"))))
-      (%serve-decisions policy (send! :library reply))))
+                     (do (assert (integer? answer)) (print-to-string answer)) answer)))
+      (if pick (vector "policy" "pick" pick) (vector "policy" "pass"))))
 
-  (defun take (n xs)
-    (when (and xs (< 0 n)) (cons (head xs) (take (- n 1) (tail xs)))))
-
-  (defun insert-number (n xs)
-    (if (or (not xs) (< n (head xs))) (cons n xs)
-      (cons (head xs) (insert-number n (tail xs)))))
-
-  (defun middle (xs skip even)
-    (if (< 0 skip) (middle (tail xs) (- skip 1) even)
-      (if even (+ (head xs) (/ (- (second xs) (head xs)) 2)) (head xs))))
+  ;; Only the policy closure and reply cross the wait. A question survives
+  ;; on the next tape only if the policy itself chose to remember it.
+  (defun %serve-decisions (policy)
+    (iterate next ((reply (vector "policy" "start")))
+      (call next (%policy-reply policy (send! :library reply)))))
 
   (defun median (xs)
     (assert xs)
-    (let ((sorted nil) (n (length xs)))
-      (for-each xs (fn (x) (set! sorted (insert-number x sorted))))
-      (middle sorted (/ (- n 1) 2) (eq? (mod n 2) 0))))
+    (let* ((n (length xs)) (middle (drop (/ (- n 1) 2) (sort xs #'<))) (lo (head middle)))
+      (if (eq? (mod n 2) 0) (+ lo (/ (- (second middle) lo) 2)) lo)))
 
   (defun extra-ns (row)
     (/ (- (second row) (head row)) (- (third row) 1)))

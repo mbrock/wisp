@@ -66,8 +66,8 @@
                  (when (eq? (engine-state task) :failed) (set! *room-failure* task))
                  (let ((claim (claim-operation! task)))
                    (when claim
-                     (set! *room-next* (+ 1 *room-next*))
-                     (set! *room-waits* (cons (cons *room-next* claim) *room-waits*))))
+                     (inc! *room-next*)
+                     (push! (cons *room-next* claim) *room-waits*)))
                  (%room-pump (- fuel 1))))))))
 
 ;; One bounded turn. Zero is a clock tick or continuation of a CPU slice.
@@ -75,7 +75,7 @@
 (defun room-turn (now id value)
   (set! *room-now* now)
   (unless (eq? 0 id)
-    (let ((wait (head (find *room-waits* (fn (e) (eq? (head e) id))))))
+    (let ((wait (assoc id *room-waits*)))
       (assert (complete-operation! (tail wait) value))))
   (let ((state (%room-pump 64)))
     (set! *room-waits* (filter *room-waits* #'%room-live?))
@@ -83,7 +83,7 @@
       (append (list state (%room-deadline) (length (deck-tasks *room*))
                     (length *room-display*))
               *room-display*
-              (apply #'append (map #'%room-describe (reverse *room-waits*)))))))
+              (append-map #'%room-describe (reverse *room-waits*))))))
 
 (defun room-start (main)
   (set! *room-root* (room-spawn! main *room-main-name*))
