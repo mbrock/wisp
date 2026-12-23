@@ -58,6 +58,15 @@ test("only Play grants choices, and each answer resumes one suspended call", asy
   await assert.rejects(vm.run({ kind: "answer", index: 1 }), /stopped/);
 });
 
+test("button positions select keyed restarts without exporting the closures", async t => {
+  const vm = await open(t, boot);
+  await vm.eval(`(defun cassette-main ()
+    (with-buttons (let ((x 41)) (restart-choice "Recover?"
+      (42 "Stop" nil) (0 "Use receipt" (+ 1 x))))))`);
+  assert.deepEqual((await vm.run({ kind: "play" })).choices, ["Stop", "Use receipt"]);
+  assert.equal((await vm.run({ kind: "answer", index: 2 })).text, "42");
+});
+
 test("Play grants one fresh 160×128 picture per graphical choice, never a heap view", async t => {
   const vm = await open(t, boot);
   const picture = '(vector (vector (vector 0 0 160 128 16777215) (vector 158 127 2 1 1193046)) "Paint?" "Next")';

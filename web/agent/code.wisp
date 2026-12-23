@@ -5,15 +5,17 @@
   (defun samples (job engine) (send! :library (vector "samples" job engine)))
 
   (defun %ask-desk (request resume raise)
-    (let* ((fields (cons (third request) (cons "choose" (cons (head request) (second request)))))
+    (let* ((fields (cons (third request) (cons "choose" (cons (head request) (decision-labels request)))))
            (reply (send! :library (vector-from-list fields))))
-      (call resume (third (head reply)))))
+      (call resume (decision-at request (second (head reply))))))
 
   ;; In a separate heap, each answer suspends the policy until the next
   ;; question. The closure, including its local state, travels on that tape.
   (defun %serve-decisions (policy rows)
     (let* ((answer (call policy (second (head rows)) (map #'third rows)))
-           (reply (if answer (vector "policy" "pick" answer) (vector "policy" "pass"))))
+           (pick (if (and answer (integer? (third (head rows))))
+                     (do (assert (integer? answer)) (print-to-string answer)) answer))
+           (reply (if pick (vector "policy" "pick" pick) (vector "policy" "pass"))))
       (%serve-decisions policy (send! :library reply))))
 
   (defun take (n xs)

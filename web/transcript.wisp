@@ -74,15 +74,33 @@
       (read-line (read-string "Read line"))
       (read (list (read-from-string (read-string "Read a Lisp form")))))))
 
+;; A section supplies a destination, not a policy. Keep the innermost
+;; destination while asking any enclosing handlers before showing buttons.
+(defun %place-decision (request resume raise)
+  (let ((end (head (last request))))
+    (call resume (send! :decision
+      (if (and (pair? end) (eq? (head end) *output-tag*)) request
+        (append request (list (cons *output-tag* *place*))))))))
+
+(defun %transcript-decision (request resume raise)
+  (binding ((*place* (tail (head (last request)))))
+    (let* ((q (head request))
+           (key (%emit "decision" (if (string? q) q (print-to-string q))
+                        (vector-from-list (decision-presentations request)))))
+      (call resume (decision-pick request key)))))
+
 ;; Install the stream handlers inside the binding. A handler outside it
 ;; would see its caller's place when PRINT suspends a nested section.
 (defun %at-place (place thunk)
   (binding ((*place* place))
     (call-with-effect-handler :stdout
-      (fn () (call-with-effect-handler :stdin thunk #'%input)) #'%output)))
+      (fn () (call-with-effect-handler :stdin
+               (fn () (call-with-effect-handler :decision thunk #'%place-decision))
+               #'%input)) #'%output)))
 
 (defun %conversation (place thunk)
-  (fn () (%at-place place (fn () (%attend thunk)))))
+  (fn () (call-with-effect-handler :decision
+           (fn () (%at-place place (fn () (%attend thunk)))) #'%transcript-decision)))
 
 ;;; Records are newest first. A view is [id parent kind label detail]; its
 ;;; private payload (engine, operation claim or live object) never leaves Lisp.
@@ -135,7 +153,7 @@
   (%start nil source (fn () (%read-source source))))
 
 (defun %question? (kind)
-  (includes? '("input" "button" "accept" "restart") kind))
+  (includes? '("input" "button" "accept" "restart" "decision") kind))
 
 (defun %live (parent label detail)
   (let ((slot (find *transcript*
@@ -166,8 +184,11 @@
     (let* ((restart (equal? kind "restart"))
            (picker (or restart (equal? kind "accept")))
            (record (when (and picker (equal? action "pick")) (%lookup input)))
+           (option (when (and (equal? kind "decision") (equal? action "decide"))
+                     (find (list-from-vector type) (fn (p) (eq? (vector-get p 0) input)))))
            (reply
-             (cond ((and record (includes? '("value" "result") (%kind record))
+             (cond (option input)
+                   ((and record (includes? '("value" "result") (%kind record))
                          (or restart (eq? (head (%data entry)) (head (%data record)))))
                     (list :value (tail (%data record))))
                    ((and picker (equal? action "source")) (list :source input))
@@ -176,7 +197,8 @@
                    ((and (equal? kind "input") (equal? action "input")) input))))
       (when (and reply (complete-operation! (tail (%data entry)) reply))
         (%update entry "answer" label
-          (cond (record (vector-get (%view record) 3))
+          (cond (option (vector-get (head option) 1))
+                (record (vector-get (%view record) 3))
                 ((equal? action "retry") "Retry")
                 ((equal? action "click") nil)
                 (t input)) nil)))))

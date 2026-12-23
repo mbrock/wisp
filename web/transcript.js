@@ -21,6 +21,12 @@ const examples = [
   (string-length name))`],
   ["Nested debugger", `;; Supply (+ 10 (error :second)), then 31.
 (+ 1 (error :first))`],
+  ["Offer restarts", `(let ((receipt 41))
+  (try (+ 1 (error :missing-ack))
+    (catch (problem resume)
+      (restart-choice "The reply went missing."
+        (17 "Use receipt" (call resume receipt))
+        (42 "Abandon sum" :stopped)))))`],
   ["Pass an object", `(let ((receipt (vector 41)))
   (present receipt 'receipt)
   (let ((picked (accept 'receipt "Choose a receipt")))
@@ -43,6 +49,7 @@ const primitives = [
   ['(live! "Total" n)', 'Update a named value in this place.'],
   ['(present x \'receipt)', 'Keep a selectable object. Omit the type to use TYPE-OF.'],
   ['(accept \'integer "Pick")', 'Wait for a matching object or evaluate a Lisp answer.'],
+  ['(offer "Pick" (option 7 "This" x))', 'Show a label and return the original object.'],
   ['(read-string "Name")', 'Wait for plain text.'],
   ['(wait-for-button "Next")', 'Return T on click.'],
   ['(spawn-view! "Job" (fn () …))', 'Start a child process.'],
@@ -166,6 +173,13 @@ export function startTranscript(frame, host, cm, language) {
       node.append(element("strong", null, label));
     } else if (kind === "button") {
       node.append(button(label, () => dispatch("click", id), "send"));
+    } else if (kind === "decision") {
+      node.className = "question";
+      const row = element("div", "fields");
+      for (const [key, title] of detail) {
+        row.append(button(title, () => dispatch("decide", id, key), "send"));
+      }
+      node.append(element("label", null, label), row);
     } else if (["accept", "input", "restart"].includes(kind)) {
       node.append(question(id, kind, label, detail));
     } else if (kind === "result" || kind === "value") {

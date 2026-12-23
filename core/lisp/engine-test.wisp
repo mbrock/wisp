@@ -235,4 +235,24 @@
   (assert (eq? :done (advance! job 10000)))
   (assert (equal? '(:blue :blue) (engine-value job))))
 
+;; Neither equality nor position identifies a presentation. NIL is data;
+;; a policy declining to choose is different from choosing the zero key.
+(let ((a (list 41)) (b (list 41)) (calls 0))
+  (with-decision-handler (fn (q keys) (set! calls (+ calls 1)) 17)
+    (with-decision-handler (fn (q keys) (when (eq? q :none) 0))
+      (assert (eq? b (offer :pick (option 42 "same" a) (option 17 "same" b))))
+      (assert (eq? b (offer :again (option 17 "again" b) (option 42 "other" a))))
+      (assert (not (offer :none (option 0 "Nothing" nil))))
+      (assert (eq? 42 (restart-choice :lost
+                        (5 "Repeat" (error :unexpected))
+                        (17 "Recover" (+ 1 (head b))))))))
+  (assert (eq? calls 3))
+  (assert (eq? a (with-decision-handler (fn (q xs) (list 41)) (choose :pick a))))
+  (assert (eq? b (with-decision-handler (fn (q xs) b) (choose :pick a b)))))
+(assert (equal? '(duplicate-option 5)
+          (try (offer :bad (option 5 "A" t) (option 5 "B" nil)) (catch (e k) e))))
+(assert (equal? '(invalid-decision 8)
+          (with-decision-handler (fn (q xs) 8)
+            (try (offer :bad (option 7 "A" t)) (catch (e k) e)))))
+
 42

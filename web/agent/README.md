@@ -86,8 +86,11 @@ desk starts from the saved source. New reads see the current library.
 A read replaces the previous automatic checkpoint. Each `choose` that
 reaches the desk keeps a fork point even after an answer. Only the
 author's programs can ask the desk, up to
-four times per program. The result is one of two or three distinct strings,
-each at most 64 UTF-8 bytes. Waiting doesn't spend the three-second budget;
+four times per program. The desk requires two or three distinct labels,
+each at most 64 UTF-8 bytes. A separate desk handler sees those labels.
+The suspended guest maps the selected position back to its original
+value or [restart](../../ENGINES.md#give-alternatives-names-that-survive-a-change-of-screen).
+Waiting doesn't spend the three-second budget;
 resuming doesn't reset it or the read limit. A compacted program must fit
 in a 2 MiB tape at each stop. A new `code` call starts with a clean sandbox.
 

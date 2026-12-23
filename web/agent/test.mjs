@@ -334,6 +334,15 @@ test("nested decision handlers can ask outward, decline and resume with their sc
   assert.equal(bad.text, '(INVALID-DECISION "C")');
 });
 
+test("a desk reply selects the guest's original object across a tape boundary", async () => {
+  for (const choice of ['(choose "Pick" x "Other")', '(offer "Pick" (option 19 "First" x) (option 7 "Other" nil))']) {
+    const wait = await runCode(`(let ((x (string-append "Fi" "rst"))) (eq? x ${choice}))`, undefined, { canChoose: true });
+    assert.deepEqual(wait.options, ["First", "Other"]);
+    const result = await runCode(null, undefined, { saved: chosen(wait, 0) });
+    assert.equal(result.text, "T");
+  }
+});
+
 test("a separate Wisp handler survives a kill, a library read and a portable human fork", async t => {
   const dir = directory(t);
   const source = `(let* ((x (choose "One" "A" "B")) (n (length (samples "fields" "vm")))

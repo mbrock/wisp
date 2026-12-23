@@ -42,7 +42,7 @@ export async function runPolicy({ question, options, policy }, signal) {
   const rows = encode(options.map((label, i) => [i, question, label]));
   const saved = policy.image && { image: policy.image, input: rows.toString("base64") };
   const program = `(%serve-decisions\n${policy.source}\n(send! :library (vector "policy" "start")))`;
-  const result = await runCode(program, signal, { saved, decision: { rows: saved ? null : rows, options } });
+  const result = await runCode(program, signal, { saved, decision: { rows: saved ? null : rows, options: options.map(String) } });
   if (!result.image) return { error: result.failed ? result.text : "Expected a decision handler." };
   return result;
 }

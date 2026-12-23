@@ -62,6 +62,31 @@ assert.equal(result(), "3");
 settle("clear");
 assert.deepEqual(records, []);
 
+run(`(let ((x (vector 41)))
+       (eq? x (offer "Which?" (option 17 "Copy" (vector 41)) (option 0 "Original" x))))`);
+const decision = last("decision")[0];
+assert.deepEqual(last("decision")[4], [[17, "Copy"], [0, "Original"]]);
+settle("decide", decision, 1);
+assert.equal(last("decision")[0], decision);
+settle("decide", decision, 0);
+assert.equal(result(), "T");
+run(`(restart-choice "Again?" (0 "Yes" (choose "Now?" 1 2)) (1 "No" nil))`);
+settle("decide", decision, 0);
+assert.equal(last("decision")[3], "Again?");
+settle("decide", last("decision")[0], 0);
+settle("decide", last("decision")[0], 2);
+assert.equal(result(), "2");
+settle("clear");
+
+run(`(with-decision-handler (fn (q keys) (when (eq? q :auto) 7))
+       (with-section "Outer" (with-section "Inner"
+         (list (offer :auto (option 7 "Seven" 7)) (choose "Manual" 1 2)))))`);
+assert.equal(last("decision")[3], "Manual");
+assert.equal(last("decision")[1], last("section")[0]);
+settle("decide", last("decision")[0], 2);
+assert.equal(result(), "(7 2)");
+settle("clear");
+
 run(`(let ((x (read-line))) (wait-for-button x) (read))`);
 settle("input", last("input")[0], "Save");
 assert.equal(last("button")[3], "Save");

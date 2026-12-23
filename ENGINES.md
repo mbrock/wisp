@@ -50,6 +50,48 @@ Without an outer handler, an unanswered choice is an unhandled effect.
 [Fieldwork](web/agent/README.md#attach-a-wisp-handler) supplies an outer
 handler that saves the computation and presents the choice at the desk.
 
+## Give alternatives names that survive a change of screen
+
+Use `offer` when the value matters more than its printed representation.
+The handler sees the question and a list of nonnegative integer keys.
+Each key must be unique within that offer. Use the same key for the same
+alternative when you translate labels or rearrange a menu.
+
+```lisp
+(let ((a (vector 41)) (b (vector 41)))
+  (with-decision-handler (fn (q keys) 17)
+    (eq? b (offer "Which copy?"
+             (option 42 "First" a)
+             (option 17 "Second" b)
+             (option 0 "Neither" nil))))) ; T
+```
+
+Returning `0` here selects `nil`. Returning `nil` passes the question
+outward. `offer` evaluates the values up front and resolves the chosen
+key to the original object. `choose` still accepts values: it prefers
+an identical option, then the first equal one. Use keys for ambiguity.
+
+Use `restart-choice` to delay the bodies until a decision arrives. Only
+one runs, in the lexical environment that offered it. Try this in the
+[transcript](https://mbrock.github.io/wisp/?transcript):
+
+```lisp
+(let ((receipt 41))
+  (try (+ 1 (error :missing-ack))
+    (catch (problem resume)
+      (restart-choice "The reply went missing."
+        (17 "Use receipt" (call resume receipt))
+        (42 "Abandon sum" :stopped)))))
+```
+
+All three forms send `:decision`. The transcript associates its buttons
+with a record; `with-room-decisions` uses a Town wait. A cassette can wrap
+its body in `with-buttons` to translate the player's one-based button number
+back to an option. Fieldwork uses a zero-based index and still requires
+two or three distinct short labels. These adapters resolve the position
+inside the suspended call. A key alone never authorizes a live action.
+See the [process browser](web/processes/README.md) for rehearsal and delivery.
+
 ## Advance one engine
 
 ```lisp

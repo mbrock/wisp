@@ -10,13 +10,22 @@
 
 (defun room-spawn! (thunk) (spawn! *room* thunk))
 
-;; Keep the actual objects in the suspended call. Only the keys leave Lisp.
+;; The inspector can read the fourth field in a trusted copy. The kernel
+;; still receives only fixnums, and remains the sole owner of the wait ID.
+(defun %room-decision (topic)
+  (fn (request resume raise)
+    (let* ((keys (map (fn (p) (vector-get p 0)) (decision-presentations request)))
+           (key (perform! (list 1 topic keys request))))
+      (call resume (decision-pick request key)))))
+
+(defmacro with-room-decisions (topic &rest body)
+  `(call-with-effect-handler :decision (fn () ,@body) (%room-decision ,topic)))
+
 (defun room-choose! (topic choices)
-  (let* ((keys (map #'head choices))
-         (key (perform! (list 1 topic keys)))
-         (hit (find choices (fn (entry) (eq? key (head entry))))))
-    (assert hit)
-    (tail (head hit))))
+  (with-room-decisions topic
+    (%offered topic (map (fn (entry)
+                           (option (head entry) (print-to-string (head entry)) (tail entry)))
+                         choices) nil nil)))
 
 (defun room-effect! (service arguments)
   (perform! (list 2 service arguments)))
