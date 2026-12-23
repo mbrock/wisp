@@ -1,4 +1,4 @@
-//! One disposable wasm32 instance per cassette. No host imports. Even the
+//! One disposable wasm32 instance per cassette or program. No host imports. Even the
 //! tape reader, printer and suspended Lisp continuation stay inside it.
 const std = @import("std");
 const Wisp = @import("wisp.zig");
@@ -72,7 +72,8 @@ export fn written() usize {
     return prefix;
 }
 
-const Status = enum(u32) { value, condition, question, invalid, overflow, failed, picture };
+const Status = enum(u32) { value, condition, question, invalid, overflow, failed, picture, tool };
+const Mode = enum { console, play, code };
 
 // A picture is an optional first argument to :choose. Rasterize it here:
 // no display list, heap pointers or guest-selected sizes cross into the page.
@@ -106,18 +107,18 @@ fn display(word: u32, status: Status) Status {
     return status;
 }
 
-// The handler returns data, never a host callback. Only the play command
-// installs it. Console results are always printed, even lookalike vectors.
+// The handler returns data, never a host callback. Console results are
+// always printed, even lookalike vectors. The host chooses the protocol.
 const play_form =
     \\(call-with-effect-handler :choose
     \\  (fn () (vector (cassette-main)))
     \\  (fn (question resume raise) (vector question resume)))
 ;
 
-fn playResult(word: u32) !Status {
+fn effectResult(word: u32, mode: Mode) !Status {
     const reply = try heap.v32view(word);
     if (reply.len == 1) {
-        if (Wisp.tagOf(reply[0]) != .v08) return display(reply[0], .value);
+        if (mode == .code or Wisp.tagOf(reply[0]) != .v08) return display(reply[0], .value);
         const text = try heap.v08slice(reply[0]);
         if (text.len > output.len - prefix) return .overflow;
         @memcpy(output[prefix..][0..text.len], text);
@@ -126,7 +127,7 @@ fn playResult(word: u32) !Status {
     }
     if (reply.len != 2 or Wisp.tagOf(reply[0]) != .v32 or Wisp.tagOf(reply[1]) != .fun) return error.BadReply;
     const request = try heap.v32view(reply[0]);
-    const picture = request.len > 0 and Wisp.tagOf(request[0]) == .v32;
+    const picture = mode == .play and request.len > 0 and Wisp.tagOf(request[0]) == .v32;
     const fields = if (picture) request[1..] else request;
     if (fields.len < 2 or fields.len > 5) return error.BadQuestion;
     if (picture) try paint(request[0]);
@@ -134,43 +135,74 @@ fn playResult(word: u32) !Status {
     for (fields, 0..) |field, i| {
         if (Wisp.tagOf(field) != .v08) return error.BadQuestion;
         const text = try heap.v08slice(field);
-        if (text.len == 0 or text.len > (if (i == 0) @as(usize, 512) else 64) or
+        if (text.len == 0 or text.len > (if (i == 0 or mode == .code) @as(usize, 512) else 64) or
             std.mem.indexOfScalar(u8, text, 0) != null) return error.BadQuestion;
         if (i != 0) try writer.writeByte(0);
         try writer.writeAll(text);
     }
     used = prefix + writer.end;
-    // No evaluation or collection between this return and answer().
+    // No evaluation or collection between this return and deliver().
     pending = reply[1];
+    if (mode == .code) return .tool;
     return if (picture) .picture else .question;
 }
 
-fn evaluate(exp: u32, interactive: bool) Status {
+fn evaluate(exp: u32, mode: Mode) Status {
     prefix = 0;
     var run = Step.initRun(exp);
     const value = Step.evaluate(&heap, &run, 0) catch |err| {
         if (err == error.OutOfMemory or err == error.HeapLimit or run.err == Wisp.nil) return .failed;
         return display(run.err, .condition);
     };
-    if (interactive) return playResult(value) catch .invalid;
+    if (mode != .console) return effectResult(value, mode) catch .invalid;
     return display(value, .value);
 }
 
 export fn run_form(len: usize) Status {
+    return runForm(len, .console);
+}
+
+export fn run_code(len: usize) Status {
+    return runForm(len, .code);
+}
+
+fn runForm(len: usize, mode: Mode) Status {
     var forms = Sexp.readMany(&heap, input[0..len]) catch return .invalid;
     defer forms.deinit(orb);
     if (forms.items.len != 1) return .invalid;
-    return evaluate(forms.items[0], false);
+    return evaluate(forms.items[0], mode);
 }
 
 export fn play() Status {
-    return evaluate(Sexp.read(&heap, play_form) catch return .failed, true);
+    return evaluate(Sexp.read(&heap, play_form) catch return .failed, .play);
 }
 
 export fn answer(index: u32) Status {
+    return deliver(index, .play);
+}
+
+// Read-only tools return triples in reverse row order. A field is a
+// nonnegative fixnum or a high-bit length followed by literal UTF-8.
+// File contents never pass through the reader or become expressions.
+export fn supply(ptr: [*]u8, len: usize) Status {
+    defer orb.free(ptr[0..len]);
+    var reader = std.Io.Reader.fixed(ptr[0..len]);
+    var rows = Wisp.nil;
+    while (reader.seek < len) {
+        var fields: [3]u32 = undefined;
+        for (&fields) |*field| {
+            const n = reader.takeInt(u32, .little) catch return .invalid;
+            field.* = if (n < 0x80000000) n else heap.newv08(reader.take(n & 0x7fffffff) catch return .invalid) catch return .failed;
+        }
+        rows = heap.cons(Wisp.list(&heap, &fields) catch return .failed, rows) catch return .failed;
+    }
+    return deliver(Wisp.list(&heap, &[_]u32{ heap.kwd.QUOTE, rows }) catch return .failed, .code);
+}
+
+fn deliver(value: u32, mode: Mode) Status {
     if (pending == Wisp.nil) return .invalid;
     const quoted = Wisp.list(&heap, &[_]u32{ heap.kwd.QUOTE, pending }) catch return .failed;
     pending = Wisp.nil;
     const call = heap.intern("CALL", heap.base) catch return .failed;
-    return evaluate(Wisp.list(&heap, &[_]u32{ call, quoted, index }) catch return .failed, true);
+    return evaluate(Wisp.list(&heap, &[_]u32{ call, quoted, value }) catch return .failed, mode);
 }

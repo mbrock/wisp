@@ -11,12 +11,54 @@ anyone with server access can spend the key's budget, and anyone with an
 inquiry link and access can read it and answer it. There are no accounts.
 The browser remembers the last 16 links and questions on this device.
 
-Try the second example. At the agent's question, choose **Fork here**.
+Try the example that starts “Ask me”. At the agent's question, choose **Fork here**.
 Answer one copy with “Show me the `answer!` ticket check” and the other
 with “How does `consult` join a scout?” Close the browser or restart the
 server between turns. Return to either link. Expand a source excerpt to
 check the draft, then ask for a revision or approve that exact text as a
 local note. A model can get the mechanism or the line numbers wrong.
+
+## Code Mode: one program can make many reads
+
+Choose the Wisp vs V8 example to enable **Code Mode**, then start the
+inquiry. Instead of asking the model to pick each search or file read, the
+desk asks it for Wisp source. The program can use the result of one read to
+choose the next. Expand **Wisp program** and **Result → Library reads** in
+the transcript to check the code, its answer and what it actually read.
+The model sees its source and the last value or error. It doesn't see
+stdout or the intermediate rows unless its program returns them.
+
+For example, this program makes four reads and returns two comparisons:
+
+```lisp
+(map (fn (job)
+       (list job (medians (samples job "vm")) (medians (samples job "deno"))))
+     (list "fields" "changes-1000"))
+```
+
+`samples` pairs each single process with its batch in the same block of
+the [archive](../../benchmarks/cross-language/embedded/engines.jsonl).
+Each of 12 rows holds `(single-ns batch-ns batch-count)`. The [Lisp
+helpers](code.wisp) compute medians for a fresh process and one additional
+job, respectively. Integer division truncates fractions of a nanosecond.
+These are archived CLI measurements, not timings of this sandbox.
+
+`search` and `lines` return `(file line text)` rows from the [library](library.mjs).
+The [parent](code.mjs) checks names and arguments on every request. It sends
+typed rows to a suspended Lisp continuation, never source to evaluate.
+The [worker](code-worker.mjs) runs each program in a fresh [WebAssembly
+instance](../../core/sandbox.zig) with no imports, no access to the native
+agent's heap or API key, and at most 128 MiB of linear memory. Each program
+gets 3 seconds, 4,000 bytes of source, 32 reads of up to 64 KiB each and
+8 KiB of output. A failed program consumes a decision. The agent can try a
+corrected one if it has decisions left. The sandbox limits access, not
+accuracy: check the returned numbers against the draft before approval.
+
+The durable unit is **one whole program**. Its source is committed before
+execution. A crash before the result receipt reruns that read-only program
+from the beginning against the current library. Once recorded, its value
+and read log survive restart or a fork without running it again. A fork
+carries the mode and history, not a live sandbox or its definitions.
 
 ## A tape holds control, a journal holds evidence
 
@@ -29,7 +71,7 @@ they don't run two model calls in parallel.
 The [driver](desk.mjs) commits each tape, pending operation and any model
 request to SQLite before dispatch. It records the receipt **before** it
 starts another `wisp drive` process to deliver it. References are local to
-one inquiry. Text never goes through the Lisp reader. No key, socket or
+one inquiry. Model text never goes through the native Lisp reader. No key, socket or
 database handle travels in the tape. The driver holds an exclusive SQLite
 lock, so a second server cannot mistake a running request for a crash.
 

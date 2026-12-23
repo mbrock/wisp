@@ -22,7 +22,11 @@ form,article { background:var(--paper); border:1px solid var(--line); border-rad
 form { padding:18px; border-color:#92a59c }
 form:focus-within { outline:2px solid #58847a; outline-offset:2px }
 textarea { width:100%; min-height:92px; font:inherit; background:transparent; color:inherit; border:none; outline:none; resize:vertical }
+#goal { field-sizing:content; max-height:40vh }
 .bar { justify-content:space-between; font-size:13px; color:var(--muted) }
+.bar label { display:flex; gap:10px; align-items:center; cursor:pointer }
+.bar strong { display:block; color:var(--ink); font-size:15px }
+#code-mode { flex:none; width:19px; height:19px; margin:0; accent-color:var(--ink) }
 .fine,#metrics { color:var(--muted); font-size:13px; margin:12px 0 32px }
 button { border:1px solid #b4c0b7; color:var(--ink); padding:9px 15px; background:transparent; font:600 14px/1.5 system-ui,sans-serif; border-radius:5px; cursor:pointer }
 button:hover { background:#e3eade }
@@ -32,6 +36,7 @@ button:disabled { opacity:.6; cursor:wait }
 #examples,#recent { margin-top:12px }
 #examples button,#recent a { border:0; display:block; padding:14px 0; font-size:15px; font-weight:400; text-align:left; border-radius:0; border-top:1px solid var(--line); width:100%; overflow-wrap:anywhere }
 #examples button:hover { color:var(--accent); background:none }
+#examples [data-code]:before { content:'Code Mode'; color:var(--accent); font:600 12px ui-monospace,monospace; margin-right:10px }
 #recent h2 { margin-top:36px }
 .heading { margin-top:38px; gap:20px }
 #status { color:var(--accent); font-weight:bold }
@@ -62,6 +67,11 @@ details[open]>summary:after { content:'−' }
 .scout { padding-left:16px; background:#e8ece3 }
 .entry p,pre { margin:0 8px 12px 34px; font-size:14px }
 pre { background:#e7eae0; padding:10px; max-height:300px; overflow:auto; font:12px/1.6 ui-monospace,monospace }
+.reads { margin:0 8px 14px 34px; overflow-wrap:anywhere }
+.reads .meta { margin-bottom:8px }
+.program { margin-top:28px }
+.program pre { margin:8px 0 18px; padding:16px; font-size:13px; border-radius:5px }
+.program pre:first-of-type { color:var(--paper); background:var(--ink) }
 .entry .buttons { margin:4px 8px 12px 34px; gap:14px }
 .entry .meta.info { font-size:12px; margin-bottom:6px }
 #error { position:sticky; top:0; padding:12px; background:#ffe0cb; color:#812d13; z-index:1 }

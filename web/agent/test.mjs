@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { tapeReader } from "../press/fork.mjs";
+import { runCode } from "./code.mjs";
 import { Conflict, desk } from "./desk.mjs";
 import { decision, inference } from "./research.mjs";
 
@@ -142,5 +143,90 @@ test("late model results, unauthorized paths, delegation and actions cannot adva
   assert.throws(() => decision(request, call("read", { file: "../.env", line: 1 })));
   assert.throws(() => decision(request, call("delegate", { question: "more" })));
   assert.throws(() => decision(request, call("approve", {})));
+  assert.throws(() => decision(request, call("code", { source: "42" })));
   assert.deepEqual(inference("question", [1, 0, 1, 1]).tools.map(t => t.name), ["finish"]);
+});
+
+test("a guest can combine reads across GC without passing library text to the reader", async () => {
+  const result = await runCode(`
+    (let* ((hit (head (search "(defun answer!")))
+           (src (head (lines (head hit) (second hit))))
+           (xs (samples "changes-1000" "vm")))
+      (gc)
+      (list (string-equal? (third hit) (third src))
+            (search "no-such-wisp-source-786") (head xs) (medians xs)
+            (medians (samples "changes-1000" "deno"))))`);
+  assert.equal(result.text, "(T NIL (2506266 59489201 641) (2595699 87664) (17931260 2755))");
+  assert.deepEqual(result.calls.map(c => c.request[0]), ["search", "lines", "samples", "search", "samples"]);
+  assert.deepEqual(result.calls.at(-1), { request: ["samples", "changes-1000", "deno"], rows: 12, bytes: 144 });
+});
+
+test("only validated library requests leave a disposable guest", async () => {
+  const first = await runCode('(write "search") (defun guest-only () 42) (guest-only)');
+  assert.deepEqual(first, { action: "result", text: "42", calls: [] });
+  for (const [source, reason] of [
+    ['(guest-only)', /UNDEFINED-FUNCTION/], ['(load "README.org")', /AccessDenied/],
+    ['(lines "../.env" 1)', /outside/], ['(lines "README.org" 0)', /positive/],
+    ['(send! :library (vector "save" "x"))', /Denied/],
+    ['(samples "fields" "unknown")', /Unknown/], ['(string-repeat "x" 9000)', /8 KiB/],
+    ['é'.repeat(2001), /4000 bytes/],
+  ]) {
+    const result = await runCode(source);
+    assert.equal(result.failed, true, source);
+    assert.match(result.text, reason);
+    assert.deepEqual(result.calls, []);
+  }
+  const many = await runCode(`(defun again (n) (when (< 0 n) (samples "tak" "vm") (again (- n 1)))) (again 33)`);
+  assert.match(many.text, /32 reads/);
+  assert.equal(many.calls.length, 32);
+});
+
+test("an infinite guest can be cancelled or timed out without blocking the desk", async t => {
+  const source = "(defun spin () (spin)) (spin)";
+  const d = desk(directory(t), () => call("code", { source }));
+  await d.start("a", "question", true);
+  await d.step("a");
+  await d.step("a");
+  const running = d.run("a");
+  const current = d.inspect("a").rows.at(-1);
+  assert.equal(current.kind, "code");
+  d.answer("a", { ...current, action: "cancel" });
+  await running;
+  assert.equal(d.inspect("a").rows.at(-1).state, "cancelled");
+  d.close();
+  const timeout = runCode(source);
+  assert.equal((await runCode("(+ 20 22)")).text, "42");
+  assert.match((await timeout).text, /3 seconds/);
+});
+
+test("Code Mode recovers a pending program, returns only its value and survives a review fork", async t => {
+  const dir = directory(t);
+  crash(dir, `
+    const d = desk(dir, () => call('code', { source: '(lines "../.env" 1)' }));
+    await d.start('a', 'question', true);
+    await d.step('a');
+    await d.step('a');
+    die();
+  `);
+  const requests = [];
+  const d = desk(dir, request => {
+    requests.push(request);
+    return requests.length === 1 ? call("code", { source: '(length (samples "fields" "lua"))' })
+      : call("finish", { text: "Checked." });
+  });
+  await Promise.all(d.recover());
+  assert.equal(requests.length, 2);
+  assert.match(requests[0].input.at(-1).output, /outside/);
+  assert.equal(requests[1].input.at(-1).output, "12");
+  const { rows, codeMode } = d.inspect("a");
+  assert.ok(codeMode);
+  assert.equal(rows[3].receipt.calls.length, 1);
+  const review = rows.at(-1);
+  assert.equal(review.state, "review");
+  d.restore("b", d.pack("a", review.step));
+  d.answer("b", { ...review, action: "revise", text: "Check again" });
+  await d.run("b");
+  assert.deepEqual(requests.at(-1).tools.map(t => t.name), ["finish", "code", "ask"]);
+  assert.equal(d.inspect("a").rows.at(-1).state, "review");
+  d.close();
 });

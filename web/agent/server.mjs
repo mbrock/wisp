@@ -50,7 +50,7 @@ const server = createServer(async (req, res) => {
       if (!data || typeof data !== "object") return res.writeHead(400).end();
       if (path === "/start") {
         if (typeof data.goal !== "string" || !data.goal.trim() || data.goal.length > 2000) return res.writeHead(400).end();
-        await agent.start(job, data.goal);
+        await agent.start(job, data.goal, data.codeMode === true);
         agent.run(job);
         return json({ job });
       }

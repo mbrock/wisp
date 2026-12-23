@@ -3,6 +3,7 @@
 (defvar *desk* (make-deck 2048))
 (defvar *author* nil)
 (defvar *claim* nil)
+(defvar *code-mode* nil)
 
 (defun consult (question)
   (let ((child (spawn! *desk* (fn () (investigate question 4 nil 0 nil)))))
@@ -13,7 +14,7 @@
 ;; The parent sees the scout's answer, not its scratch conversation.
 (defun investigate (goal remaining delegate revisions history)
   (assert (< 0 remaining))
-  (let* ((request (vector-append (vector 1 goal remaining (if delegate 1 0))
+  (let* ((request (vector-append (vector (if *code-mode* 8 1) goal remaining (if delegate 1 0))
                                  (vector-from-list (reverse history))))
          (decision (perform! request))
          (action (head decision)) (ref (tail decision)))
@@ -28,6 +29,7 @@
       (let ((result (ecase action
                       (:search (tail (perform! (vector 2 ref))))
                       (:read (tail (perform! (vector 3 ref))))
+                      (:code (do (assert *code-mode*) (tail (perform! (vector 7 ref)))))
                       (:ask (do (assert (eq? goal 0)) (tail (perform! (vector 4 ref)))))
                       (:delegate (do (assert delegate) (consult ref))))))
         (investigate goal (- remaining 1) (and delegate (not (eq? action :delegate)))
@@ -46,7 +48,8 @@
 (defun find-claim (tasks)
   (when tasks (or (claim-operation! (head tasks)) (find-claim (tail tasks)))))
 
-(defun open-desk ()
+(defun open-desk (&optional code-mode)
+  (set! *code-mode* code-mode)
   (set! *author* (spawn! *desk* (fn () (investigate 0 8 t 2 nil))))
   (desk-turn))
 

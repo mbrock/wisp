@@ -23,11 +23,15 @@
     </section>
     <form id="start">
       <textarea id="goal" aria-label="Research question" maxlength="2000" required placeholder="What would you like to find out?"></textarea>
-      <div class="bar"><span>OpenAI · GPT-5.4 mini</span><button class="primary">Start inquiry ↗</button></div>
+      <div class="bar">
+        <label><input id="code-mode" type="checkbox"> <span><strong>Code Mode</strong>Run Lisp over source files and benchmark samples.</span></label>
+        <button class="primary">Start inquiry ↗</button>
+      </div>
     </form>
-    <p class="fine">Questions and source excerpts go to OpenAI. Each inquiry can use up to 18 model calls, plus any retries you approve.</p>
+    <p class="fine">OpenAI’s GPT-5.4 mini sees your questions, programs and results. Each inquiry can use up to 18 model calls, plus any retries you approve.</p>
     <div class="label">Try a question</div>
     <div id="examples">
+      <button data-code>Which is faster, Wisp or V8? Count wins across all seven archived workloads separately for a fresh process and for one extra job. Show the numbers for changes-1000.</button>
       <button>Ask a scout to check engine tickets. How do they differ from the SQLite receipts in web/press/studio.mjs?</button>
       <button>Ask me which part of Wisp I want to explore, then walk me through one example in the source.</button>
       <button>What survives when a Wisp continuation moves from native code to WebAssembly?</button>

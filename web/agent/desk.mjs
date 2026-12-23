@@ -3,11 +3,13 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { drive } from "../drive.mjs";
-import { decision, inference, lookup, respond } from "./research.mjs";
+import { decision, inference, respond } from "./research.mjs";
+import { lookup } from "./library.mjs";
+import { runCode } from "./code.mjs";
 
 const program = readFileSync(new URL("agent.wisp", import.meta.url), "utf8");
-const boot = `(do (set-symbol-function! 'print (fn (x &optional stream) x))\n${program}\n(open-desk))`;
-const operations = ["done", "model", "search", "read", "ask", "review", "save"];
+const boot = codeMode => `(do (set-symbol-function! 'print (fn (x &optional stream) x))\n${program}\n(open-desk ${codeMode ? "t" : "nil"}))`;
+const operations = ["done", "model", "search", "read", "ask", "review", "save", "code", "model"];
 export class Conflict extends Error {}
 
 export function desk(directory, model = respond) {
@@ -31,9 +33,9 @@ export function desk(directory, model = respond) {
       .all(job).map(row => [row.step, JSON.parse(row.receipt)]));
   }
 
-  async function checkpoint(job, goal, previous) {
+  async function checkpoint(job, goal, previous, codeMode) {
     // The only interpolated values are validated action names and integers.
-    const form = previous ? `(resume-desk :${JSON.parse(previous.receipt).action} ${previous.step})` : boot;
+    const form = previous ? `(resume-desk :${JSON.parse(previous.receipt).action} ${previous.step})` : boot(codeMode);
     await drive(directory, previous?.tape, async turn => {
       const { view, tape, pid } = await turn(form);
       const [code, ref] = view, kind = operations[code];
@@ -84,6 +86,10 @@ export function desk(directory, model = respond) {
             receipts.get(row.step - 1).action !== "approve" || call.action !== "finish")
           throw new Error("Missing approval");
         transition(row, "received", { action: "saved", text: call.args.text });
+      } else if (row.kind === "code" && call.action === "code") {
+        const result = await runCode(call.args.source, signal);
+        if (signal.aborted) return false;
+        transition(row, "received", result);
       } else {
         if (row.kind !== call.action || !["search", "read"].includes(row.kind)) throw new Error("Wrong tool");
         transition(row, "received", { action: "result", text: lookup(call) });
@@ -129,8 +135,8 @@ export function desk(directory, model = respond) {
     const rows = db.prepare(`SELECT step, kind, ref, state, attempt, pid, length(tape) AS bytes, receipt,
       json_extract(view, '$[2]') AS remaining FROM turns WHERE job=? ORDER BY step`).all(job);
     if (!rows.length) return null;
-    const { goal } = db.prepare("SELECT goal FROM turns WHERE job=? AND step=1").get(job);
-    return { goal, rows: rows.map(row => ({ ...row, receipt: JSON.parse(row.receipt) })) };
+    const { goal, view } = db.prepare("SELECT goal, view FROM turns WHERE job=? AND step=1").get(job);
+    return { goal, codeMode: JSON.parse(view)[0] === 8, rows: rows.map(row => ({ ...row, receipt: JSON.parse(row.receipt) })) };
   }
 
   // Only human waits can be fork points. Never copy an in-flight call, a
@@ -164,7 +170,7 @@ export function desk(directory, model = respond) {
   }
 
   return {
-    start: (job, goal) => checkpoint(job, goal), inspect, answer, run, step, pack, restore,
+    start: (job, goal, codeMode = false) => checkpoint(job, goal, null, codeMode), inspect, answer, run, step, pack, restore,
     version(job) {
       const row = db.prepare("SELECT step, state, attempt FROM turns WHERE job=? ORDER BY step DESC LIMIT 1").get(job);
       return row && `"${row.step}:${row.state}:${row.attempt}"`;

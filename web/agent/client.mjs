@@ -58,6 +58,7 @@ function home() {
   }
   for (const item of $("examples").children) item.onclick = () => {
     $("goal").value = item.textContent;
+    if (item.hasAttribute("data-code")) $("code-mode").checked = true;
     $("goal").focus();
   };
   const id = crypto.randomUUID();
@@ -66,7 +67,7 @@ function home() {
     const goal = $("goal").value.trim();
     if (!goal) return;
     submit($("start").querySelector("button"), async () => {
-      try { await api("start", { goal }, id); }
+      try { await api("start", { goal, codeMode: $("code-mode").checked }, id); }
       catch (error) {
         // A lost HTTP response must not start another paid investigation.
         if (!await api("job", undefined, id).catch(() => null)) throw error;
@@ -123,19 +124,29 @@ async function inspect(row, output) {
 
 function entry(row, rows) {
   const { step, kind, receipt, ref } = row;
-  const scout = kind === "model" ? ref : rows[ref - 1]?.ref && ["read", "search"].includes(kind);
+  const scout = kind === "model" ? ref : rows[ref - 1]?.ref && ["read", "search", "code"].includes(kind);
   const details = node("details", "", scout ? "entry scout" : "entry");
   const title = node("summary");
   const args = receipt?.args || {};
-  const label = { read: `Read ${args.file}:${args.line}`, search: `Search “${args.query}”`,
+  const count = receipt?.calls?.length;
+  const label = { code: "Wisp program", read: `Read ${args.file}:${args.line}`, search: `Search “${args.query}”`,
     ask: "Question for you", delegate: "Consult a scout", finish: scout ? "Scout report" : "Draft brief",
     approve: "You approved", answer: "Your answer", revise: "Your revision request", saved: "Saved brief" }[receipt?.action]
     || { read: "Source excerpt", search: "Search results", model: "Model request", ask: "Awaiting answer",
+      code: !receipt ? "Run in sandbox" : `${receipt.failed ? "Error" : "Result"} · ${count} read${count === 1 ? "" : "s"}`,
       review: "Review", save: "Save brief", done: "Completed" }[kind];
   title.append(node("span", pad(step), "meta"), node("span", (scout ? "Scout · " : "") + label));
   details.append(title);
-  const text = receipt?.text || args.question || args.text;
-  if (text) details.append(node(receipt?.action === "result" ? "pre" : "p", text));
+  const text = receipt?.text || args.source || args.question || args.text;
+  if (text) details.append(node(receipt?.action === "result" || args.source ? "pre" : "p", text));
+  if (count) {
+    const reads = node("details", "", "reads");
+    reads.append(node("summary", "Library reads"));
+    for (const call of receipt.calls) {
+      reads.append(node("div", call.request.join(" · ")), node("div", `${call.rows} rows · ${call.bytes} bytes`, "meta"));
+    }
+    details.append(reads);
+  }
   details.append(node("p", `PID ${row.pid} · ${row.bytes.toLocaleString()} bytes` +
     (row.attempt ? ` · attempt ${row.attempt}` : ""), "meta info"));
   const controls = node("div", "", "buttons");
@@ -210,7 +221,16 @@ function showPaper(rows) {
       || "Checking the library. You can close this tab and come back to the same link.";
   }
   if (["ask", "review"].includes(state)) tools.append(...forkButtons(current));
-  if (["ask", "review", "calling", "uncertain"].includes(state)) tools.append(button("Stop inquiry", () => answer("cancel")));
+  if (["ask", "review", "calling", "uncertain"].includes(state) || (current.kind === "code" && state === "ready"))
+    tools.append(button("Stop inquiry", () => answer("cancel")));
+  const program = rows.findLast(r => r.receipt?.action === "code");
+  if (program) {
+    const result = rows[program.step]?.receipt;
+    const section = node("section", "", "program");
+    section.append(node("div", `Wisp program · Step ${pad(program.step)}`, "label"), node("pre", program.receipt.args.source));
+    if (result) section.append(node("div", result.failed ? "Sandbox error" : "Returned to the model", "label"), node("pre", result.text));
+    $("paper").append(section);
+  }
 }
 
 let version, timer, epoch = 0, delay = 3000;
@@ -225,14 +245,14 @@ async function refresh() {
       timer = setTimeout(refresh, delay);
       return;
     }
-    const { goal, rows } = await response.json();
+    const { goal, rows, codeMode } = await response.json();
     if (generation !== epoch) return;
     const last = rows.at(-1);
     delay = ["ready", "calling", "received"].includes(last.state) ? 700 : 3000;
     if (!version) {
       $("work").hidden = $("new").hidden = false;
       $("question").textContent = goal;
-      $("identity").textContent = `Inquiry / ${job.slice(0, 6)}`;
+      $("identity").textContent = `${codeMode ? "Code Mode" : "Inquiry"} / ${job.slice(0, 6)}`;
       localStorage.setItem("fieldwork", JSON.stringify([{ id: job, goal }, ...recent.filter(r => r.id !== job)].slice(0, 16)));
     }
     const log = $("log");
@@ -241,7 +261,9 @@ async function refresh() {
     for (const row of rows.slice(log.childElementCount)) log.append(entry(row, rows));
     if (follow) log.scrollTop = log.scrollHeight;
     const calls = rows.reduce((n, r) => n + r.attempt, 0);
-    $("metrics").textContent = `${rows.length} checkpoint${rows.length === 1 ? "" : "s"} · ${calls} model call${calls === 1 ? "" : "s"}`;
+    const reads = rows.reduce((n, r) => n + (r.receipt?.calls?.length ?? 0), 0);
+    $("metrics").textContent = `${rows.length} checkpoint${rows.length === 1 ? "" : "s"} · ${calls} model call${calls === 1 ? "" : "s"}` +
+      (codeMode ? ` · ${reads} read${reads === 1 ? "" : "s"}` : "");
     showPaper(rows);
     version = response.headers.get("ETag");
     if (["done", "cancelled"].includes(last.state)) return;
