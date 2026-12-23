@@ -2,7 +2,7 @@ import { lezerPlugin } from "@nota-lang/esbuild-lezer"
 
 import esbuild from "esbuild"
 
-esbuild.build({
+await esbuild.build({
   entryPoints: [
     "lib/codemirror.ts",
     "lib/git.ts",
@@ -20,4 +20,13 @@ esbuild.build({
   plugins: [
     lezerPlugin(),
   ],
+})
+
+await esbuild.build({
+  entryPoints: ["cassette/player.mjs", "cassette/reader.mjs"],
+  outdir: "dist/cassette",
+  target: "es2022",
+  bundle: true,
+  format: "esm",
+  loader: { ".wasm": "binary" },
 })

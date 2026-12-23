@@ -18,6 +18,35 @@ the heap, including private data. The checksum detects damage, not authorship.
 The Python reader never evaluates a tape. Only run checkpoints you trust.
 The default 32 MiB limit applies to raw tape bytes, not peak memory.
 
+## Play a cassette in the browser
+
+Open the [player](https://mbrock.github.io/wisp/cassette/) and press **Play
+cassette**. The bundled Night Orchard MP4 is the only copy of the saved
+room the player needs. The browser recovers the native tape, checks its
+SHA-256 and restores it in Wisp Wasm. Each ink wakes a separate copy of
+the two waiting tasks. Receipt 42 is local and simulated.
+
+* **Save movie** opens the system share sheet where file sharing is
+  available (look for Save Video on iOS), or downloads the MP4.
+* **Photo library** reads either movie profile, both PNG formats and
+  full-size cassette JPEGs. The worker decodes locally. Only the pinned
+  Silver Valley tape runs; other tapes can be saved after verification.
+  The browser rejects tapes over 32 MiB, including the million-engine demo.
+* **Send to camera** loops the original packed checkpoint as high-contrast
+  WRQ1 pages, up to 108,000 packed bytes. On a second device use **Scan
+  with camera** over HTTPS. Face the screen straight on, with one pink
+  square in each quadrant. The camera reads this marked transfer screen,
+  not a bare movie or still. Anyone who can see it can copy the tape.
+  Scanning stops on success, cancel, hiding the page or after 90 seconds.
+
+To test locally, run `npm ci` in `web`, then `make pages` and
+`node --test web/cassette/test.mjs` from the root with Node 24 and FFmpeg.
+Serve `web/pages` and open `/cassette/`. The regression reads only the
+second half of the shipped movie, in reverse page order, then relays the
+recovered packet through a simulated skewed screen with a damaged patch.
+Live camera tests so far used a virtual Chromium camera. WebKit touch
+emulation exercises library files, not physical iOS hardware or Photos.
+
 ## Make a movie, then resume the room
 
 From the repository root, with Zig 0.17.1, Python 3.12 and FFmpeg with libx264:

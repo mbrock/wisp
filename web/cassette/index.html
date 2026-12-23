@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f6ee">
+  <title>Wisp · Cassette player</title>
+  <link rel="stylesheet" href="player.css">
+  <script type="module" src="player.js"></script>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+    <symbol id="camera" viewBox="0 0 24 24"><path d="M3 6.5h4l2-3h6l2 3h4a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7.5a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/></symbol>
+    <symbol id="photos" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="1.6"/><path d="m3 18 5-4 3 2 5-6 5 6"/></symbol>
+  </svg>
+  <header>
+    <a href="../" class="brand"><svg width="37" height="28" viewBox="0 0 37 28" aria-hidden="true"><path fill="currentColor" d="M0 4h7l4 14 4-14h7l4 14 4-14h7l-7 21h-8l-3.5-12L15 25H7Z"/></svg>Wisp</a>
+    <span class="name">Cassette player</span>
+    <button class="link" id="help">How it works <span class="question">?</span></button>
+  </header>
+  <main>
+    <div class="deck">
+      <div id="stage">
+        <svg id="cover" role="img" aria-labelledby="cover-title" viewBox="0 0 560 350">
+          <defs>
+            <linearGradient id="body" x2="0.3" y2="1"><stop stop-color="#393a38"/><stop offset="1" stop-color="#191b1b"/></linearGradient>
+            <linearGradient id="metal" x2=".7" y2="1"><stop stop-color="#fffbed"/><stop offset="1" stop-color="#807e77"/></linearGradient>
+            <pattern id="ridge" width="4" height="4" patternUnits="userSpaceOnUse"><path stroke="#ffffff" stroke-opacity=".13" d="M0 0H4"/></pattern>
+            <pattern id="ticks" width="10" height="16" patternUnits="userSpaceOnUse"><path stroke="#aaa99c" d="M0 0V7"/></pattern>
+            <g id="screw"><circle r="9" fill="#101210"/><circle r="6.7" fill="url(#metal)"/><path stroke="#30312e" stroke-width="2" transform="rotate(38)" d="M-5 0H5M0 -5V5"/></g>
+            <g id="spool"><circle r="42" fill="#151514" stroke="#454342" stroke-width="2"/><circle r="31" fill="#ebe7da"/><circle r="23" fill="#31312f"/><path id="teeth" d="M-4-24H4V-17H-4ZM-4 24H4V17H-4Z" fill="#ebe7da"/><use href="#teeth" transform="rotate(60)"/><use href="#teeth" transform="rotate(120)"/></g>
+            <path id="base" d="M92 347l16-68q1-6 8-6h328q7 0 8 6l16 68Z"/>
+          </defs>
+          <rect x="2" y="2" width="556" height="346" rx="18" fill="url(#body)" stroke="#151614" stroke-width="4"/>
+          <rect x="8" y="8" width="544" height="333" rx="13" fill="url(#ridge)" stroke="#545450"/>
+          <rect x="34" y="26" width="492" height="234" rx="11" fill="#f5eacf" stroke="#151614" stroke-width="5"/>
+          <g fill="#212221" font-family="Inter,sans-serif">
+            <text id="cover-title" x="54" y="77" font-weight="790" font-size="40" letter-spacing="-2.5">Night Orchard</text>
+            <text x="57" y="103" font-size="12" font-family="DM,monospace" letter-spacing="2">WISP TOWN   /   VOL. 01</text>
+            <circle cx="470" cy="75" r="35" fill="#fa542e"/>
+            <path d="M470 65C442 52 445 97 464 94Q470 91 476 94C495 96 499 52 470 65M469 61Q468 48 483 48Q481 60 469 61"/>
+            <path d="M35 116h490v21H35Z" fill="#ffb132"/><path d="M35 137h490v21H35Z" fill="#ff7625"/>
+            <path d="M35 158h490v21H35Z" fill="#fc4d29"/><path d="M35 179h490v21H35Z" fill="#ce3920"/>
+            <rect x="108" y="105" width="344" height="114" rx="57" fill="#242522" stroke="#f5eacf" stroke-width="6"/>
+            <rect x="221" y="135" width="118" height="54" rx="6" fill="#0e0f0e" stroke="#434541" stroke-width="3"/>
+            <path d="M221 137H339Q334 160 339 187H221Q230 160 221 137" fill="#82654c"/>
+            <path d="M236 137H324Q319 160 324 187H236Q245 160 236 137" fill="#a99779"/>
+            <rect x="230" y="112" width="101" height="16" fill="url(#ticks)"/>
+            <text x="226" y="208" fill="#dedccc" font-size="11" font-family="DM,monospace">0     50    100</text>
+            <use href="#spool" x="166" y="162"/><use href="#spool" transform="translate(394 162) rotate(27)"/>
+            <rect x="54" y="212" width="32" height="32" rx="3"/><text x="61" y="237" fill="#fff3da" font-weight="800" font-size="24">A</text>
+            <text x="105" y="243" font-family="DM,monospace" font-size="12" letter-spacing="1.5">TYPE I · OPTICAL</text>
+            <text x="502" y="243" text-anchor="end" font-weight="850" font-size="23" letter-spacing="-1">C–07</text>
+          </g>
+          <use href="#base" fill="url(#body)" stroke="#151514" stroke-width="3"/><use href="#base" fill="url(#ridge)"/>
+          <g stroke="#555651" fill="#101110" stroke-width="2"><circle cx="148" cy="317" r="14"/><circle cx="412" cy="317" r="14"/><rect x="194" y="298" width="21" height="19" rx="5"/><rect x="345" y="298" width="21" height="19" rx="5"/></g>
+          <use href="#screw" x="22" y="22"/><use href="#screw" x="538" y="22"/><use href="#screw" x="22" y="327"/><use href="#screw" x="538" y="327"/><use href="#screw" x="280" y="294"/>
+        </svg>
+        <video hidden muted playsinline id="video"></video>
+        <img hidden id="still" alt="Selected cassette">
+        <div hidden id="proof"></div>
+      </div>
+      <section>
+        <div class="eyebrow" id="label">Demo cassette</div>
+        <h1 id="title" aria-live="polite">Night Orchard</h1>
+        <p id="description">A seven-second movie holds a sleeping Lisp program. Play it to wake the print shop and choose the ink for Silver Valley.</p>
+        <div id="home">
+          <button class="primary" id="play"><svg viewBox="0 0 20 20"><path fill="currentColor" stroke="none" d="M4 2v16l14-8Z"/></svg>Play cassette</button>
+          <a href="night-orchard.mp4" class="link" download><svg><use href="#down"/></svg>Save movie</a>
+        </div>
+        <div hidden id="reading">
+          <progress aria-label="Recovery progress" max="1" value="0"></progress>
+          <div class="meter"><span id="counter"></span><button id="cancel" class="link">Cancel</button></div>
+        </div>
+        <div hidden id="loaded">
+          <div id="inks" hidden></div>
+          <p id="receipt" role="status"></p>
+          <div class="links">
+            <a id="save" class="link" download="wisp.tape"><svg><use href="#down"/></svg>Save tape</a>
+            <button id="send" class="link">Send to camera</button>
+            <button class="link" id="eject">Eject</button>
+          </div>
+          <details><summary id="summary"></summary><code id="digest"></code></details>
+        </div>
+        <p id="error" role="alert"></p>
+      </section>
+    </div>
+    <div class="sources">
+      <div><h2>Load a cassette</h2><p>Choose a photo or movie, or scan another screen.</p></div>
+      <input type="file" accept="image/*,video/*" hidden id="file">
+      <button id="library"><svg><use href="#photos"/></svg>Photo library</button>
+      <button id="scan"><svg><use href="#camera"/></svg>Scan with camera</button>
+    </div>
+    <footer><span>Decoded on this device. Nothing is uploaded.</span><span>PNG &nbsp; JPEG &nbsp; MP4</span></footer>
+  </main>
+  <dialog id="guide">
+    <h2>How it works</h2>
+    <p>A Wisp cassette stores a snapshot of a running program in the pixels. In Night Orchard, each square’s brightness carries one bit. Even the second half alone can restore the print shop.</p>
+    <p><b>From Photos</b> · Save the movie, then choose it from your library. Use the original PNG or JPEG for stills. Cropping or resizing can destroy data.</p>
+    <p><b>Between screens</b> · Play a cassette and choose Send to camera. On another device, tap Scan with camera and frame the four pink corners. Use the library for ordinary cassette movies.</p>
+    <p><b>Playback</b> · Only the known Silver Valley snapshot can run here. You can save other verified tapes up to 32 MiB. A checksum detects damage, not authorship. Only run tapes you trust.</p>
+    <form method="dialog" class="meter"><button>Close</button><a class="link" href="notices.txt">Licenses</a></form>
+  </dialog>
+  <dialog id="broadcast">
+    <canvas width="180" height="140" aria-label="Looping optical cassette transfer"></canvas>
+    <div class="meter"><span id="page"></span><button id="stop">Stop sending</button></div>
+    <p>On the other device, choose Scan with camera. Keep all four pink corners in view.</p>
+  </dialog>
+</body>
+</html>

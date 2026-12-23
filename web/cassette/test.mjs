@@ -1,0 +1,78 @@
+// Run after make pages. Use the actual bundled worker and shipping movie,
+// with FFmpeg in place of the browser's video element.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { display } from "./optics.mjs";
+import { printShop, silverValley } from "./room.mjs";
+
+const pages = new URL("../pages/", import.meta.url);
+async function reader(name) {
+  globalThis.self = globalThis;
+  await import(new URL(`cassette/reader.js?${name}`, pages));
+  const receive = self.onmessage;
+  return (kind, frame) => new Promise((resolve, reject) => {
+    globalThis.postMessage = resolve;
+    receive({ data: { kind, frame } }).catch(reject);
+  });
+}
+
+// Render the sender at four pixels per cell, shear the projection, then
+// obscure a patch of the data. The receiver gets only the resulting pixels.
+function camera(page) {
+  const width = 800, height = 600, data = new Uint8ClampedArray(width * height * 4);
+  const screen = {
+    fillRect(x, y, w, h) {
+      const pixel = { white: 0xffffffff, "#111": 0xff111111, "#ff00ce": 0xffce00ff }[this.fillStyle];
+      const pixels = new Uint32Array(data.buffer);
+      for (let row = y * 4; row < (y+h) * 4; row++) {
+        const start = (20 + row) * width + 16 + Math.floor(row / 12) + x * 4;
+        pixels.fill(pixel, start, start + 4 * w);
+      }
+    },
+  };
+  display(screen, page);
+  screen.fillStyle = "#111";
+  screen.fillRect(45, 28, 16, 6);
+  return { data, width, height };
+}
+
+test("recover Night Orchard from only repair frames, fork the native room, relay it", async () => {
+  const width = 960, height = 720, stride = width * height * 4;
+  const frames = execFileSync("ffmpeg", ["-v", "error", "-ss", "3.5", "-i",
+    new URL("cassette/night-orchard.mp4", pages).pathname, "-vf", "fps=4", "-pix_fmt", "rgba",
+    "-f", "rawvideo", "-"], { maxBuffer: stride * 15 });
+  assert.equal(frames.length, stride * 14);
+  const read = await reader("movie");
+  const page = i => read("movie", { width, height, data: frames.subarray(i * stride, (i+1) * stride) });
+  for (let i = 13; i >= 1; i--) assert.equal((await page(i)).found, 14 - i);
+  assert.equal((await page(1)).tape, undefined);
+  const result = await page(0);
+  assert.equal(result.digest, silverValley);
+  assert.equal(result.tape.length, 104527);
+  const module = await WebAssembly.compile(readFileSync(new URL("dist/wisp.wasm", pages)));
+  const shop = await printShop(module, result);
+  assert.equal(shop.tasks, 2);
+  for (const ink of ["Moonrise", "Vermilion", "Marigold"]) {
+    const proof = shop.print(ink);
+    assert.ok(proof.svg.includes(`Silver Valley · ${ink}`));
+    assert.equal(proof.receipt, 42);
+    assert.equal(proof.tasks, 0);
+  }
+  const { pages: loop } = await read("send");
+  const scan = await reader("camera");
+  let copy;
+  for (const raw of loop.slice(14)) copy = await scan("scan", camera(raw));
+  assert.deepEqual(copy.tape, result.tape);
+});
+
+test("reject oversized and broken photo packets before handing anything to Wisp", async () => {
+  const read = await reader("photo");
+  const data = new Uint8Array(4 * 4 * 4);
+  data.set([87, 84, 67, 255, 49, 0, 2, 255, 0, 0, 1]); // WTC1, mode 0, 32 MiB + 1
+  const photo = () => read("photo", { data, width: 4, height: 4 });
+  assert.match((await photo()).error, /32 MiB/);
+  data[6] = 0;
+  assert.match((await photo()).error, /Damaged/);
+});

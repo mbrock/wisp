@@ -25,11 +25,15 @@
     "@lezer/generator": "^0.15.4",
     "@lezer/lr": "^0.15.8",
     "@types/wicg-file-system-access": "^2020.9.5",
+    "@zxing/library": "^0.21.3",
+    "brotli-dec-wasm": "^2.3.2",
     "buffer": "^6.0.3",
     "esbuild": "^0.14.25",
     "idb": "^7.0.0",
     "incremental-dom": "^0.7.0",
-    "isomorphic-git": "^1.17.0"
+    "isomorphic-git": "^1.17.0",
+    "raptorq": "^1.7.24",
+    "xz-decompress": "^0.2.3"
   },
   "scripts": {
     "build": "./build",
