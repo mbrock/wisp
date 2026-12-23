@@ -9,9 +9,11 @@ from hashlib import sha256
 from pathlib import Path
 
 import brotli
+import fountain
 import numpy as np
 from cover import HORIZON, SIDE, label, scene, water
 from movie import read_video, write_video
+from orchard import orchard
 from packing import pack, unpack
 from PIL import Image
 from waves import MODES, demod, modulate, protect, repair, rs
@@ -73,6 +75,9 @@ def main():
         p.add_argument("source", type=Path)
         p.add_argument("target", type=Path)
         p.add_argument(
+            "--silhouette", action="store_true", help="use the RaptorQ movie profile"
+        )
+        p.add_argument(
             "--max-mib",
             type=int,
             default=32,
@@ -93,6 +98,8 @@ def main():
     ext = media.suffix.lower()
     if ext not in (".jpg", ".jpeg", ".png", ".mp4"):
         cli.error("choose PNG, JPEG or MP4")
+    if args.silhouette and ext != ".mp4":
+        cli.error("--silhouette requires MP4")
     if args.target.exists():
         cli.error("output already exists")
     try:
@@ -103,18 +110,23 @@ def main():
                 cli.error("input exceeds tape limit")
             tape = args.source.read_bytes()
             packet = pack(tape, args.population)
-            sky = (
-                None if args.compact else label(args.title or args.source.stem, packet)
-            )
-            if ext == ".mp4":
-                write_video(media, sky, packet)
+            title = args.title or args.source.stem
+            if args.silhouette:
+                fountain.write_video(media, packet, orchard(title))
+            elif ext == ".mp4":
+                write_video(media, label(title, packet), packet)
             else:
-                save_image(media, sky, packet)
+                save_image(
+                    media, None if args.compact else label(title, packet), packet
+                )
             print(
                 f"{len(packet):,} packed bytes in {media.stat().st_size:,} bytes of media"
             )
         else:
-            packet = read_video(media) if ext == ".mp4" else read_image(media)
+            if args.silhouette:
+                packet = fountain.read_video(media)
+            else:
+                packet = read_video(media) if ext == ".mp4" else read_image(media)
             tape = unpack(packet, limit)
             with args.target.open("xb") as dest:
                 dest.write(tape)

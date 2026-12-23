@@ -1,8 +1,9 @@
 # Wisp cassettes
 
 A cassette is a saved Wisp process you can recognize in a photo library.
-The title stays visible throughout the clip. The water below the horizon
-holds a complete v0.9.0 tape, including its suspended computations. No
+The default movie carries a complete v0.9.0 tape in the water under its
+title. The [silhouette experiment](#night-orchard) uses the entire frame
+and recovered a suspended room from just the second half of a movie. No
 link, metadata, audio track, starting image or generator is needed to decode it.
 This is an experiment outside the VM. The normal tape format hasn't changed.
 
@@ -53,9 +54,70 @@ refuses existing outputs. Keep the original extension when saving copies.
 | H.264, 960², 24 fps | 232,320 in 30 s | 658,238 in 3.5 s | 360², 15 fps at CRF 34; failed at 39 |
 | Compact PNG, up to 4096² | 50,331,648 | Varies with packet | Original pixels only |
 
-The label shows packed bytes and the first eight hex digits of the raw
+The default label shows packed bytes and the first eight hex digits of the raw
 tape's SHA-256. The 45-byte `WTC1` header contains a mode, both lengths
 and the full digest. Validate the recovered bytes before loading them.
+
+## Night Orchard
+
+The picture can move through every cell. A cell's brightness tells you
+whether it belongs to the black or white part of the drawing. Its distance
+from mid-gray tells you the bit. Zero uses 8 or 247; one uses 64 or 191.
+You can even invert the movie without changing the message. The original
+animation zooms into an apple, follows its seed and returns through the
+new tree. The data changes at four pages per second, the picture at 24 fps.
+
+```sh
+python $B/cassette.py pack $D/tapes/edition.tape $D/night.mp4 --silhouette --title 'Night Orchard'
+ffmpeg -ss 3.5 -i $D/night.mp4 -map_metadata -1 -an -vf 'scale=320:240,fps=15' \
+  -c:v libx264 -crf 28 -pix_fmt yuv420p $D/half.mp4
+python $B/cassette.py unpack $D/half.mp4 $D/half.tape --silhouette
+cmp $D/tapes/edition.tape $D/half.tape
+python $B/erasures.py $D/tapes/edition.tape
+```
+
+Each page carries one 1,800-byte [RaptorQ](https://www.rfc-editor.org/rfc/rfc6330)
+symbol. Reed–Solomon repairs local damage, a CRC rejects broken pages, and
+RaptorQ replaces missing pages across the whole clip. `--silhouette` writes
+one repair symbol per source symbol, up to 108,000 packed bytes in 30 s.
+The regular square cassette still fits more data per second.
+
+* The 25,021-byte packet made 14 source and 14 repair pages in seven
+  seconds. All 15 page-aligned 3.5-second excerpts restored the original
+  tape after separate 320×240 transcodes. The last 148,005-byte excerpt
+  contained only repairs. Its room accepted ink 3 and receipt 42. Starting
+  0.25 s later left only 13 symbols, which the reader rejected.
+* The million-engine run used 51 source and 51 repair pages. The same
+  transcode starting at 12.75 s left 510,490 bytes. That half also restored
+  the exact heap and all one million replies. Use `--population --max-mib 600`
+  when packing and `--max-mib 600` when unpacking, both with `--silhouette`.
+
+**Equal redundancy comparison.** Keep only 14 source and four repair pages
+for both schemes and enumerate every possible loss pattern. XOR can lose
+at most one page from each of four groups. RaptorQ can use the other groups'
+spare capacity. The table counts exact recoveries before video compression.
+
+| Pages lost | Patterns | Grouped XOR | RaptorQ |
+|---:|---:|---:|---:|
+| 1 | 18 | 18 | 18 |
+| 2 | 153 | 120 | 153 |
+| 3 | 816 | 350 | 816 |
+| 4 | 3,060 | 375 | 3,047 |
+
+Fourteen distinct symbols aren't a guarantee. From the full 28, 996 of
+1,000 seeded random 14-symbol subsets decoded, versus 1,000 of 1,000 with
+15. Duplicate frames don't count.
+
+**Bad Apple!! edge study.** We analyzed [6,572 existing 480×360 frames](https://github.com/bleov/bad-apple-frames/tree/53c67e36658ad03c4e5edf015ed53fc9b00d53e6/frames)
+as binary masks. This is a box-filter model, separate from the H.264 tests
+on the original Orchard animation. In a 3×3 cell, two pixels on the other
+side of an edge can turn a zero into a one when averaged. With six masks
+per page, 5,789 frames were within the correction budget and 37 of 39 full
+168-frame groups supplied enough symbols. Giving each cell its majority
+color eliminates that source of mixing while changing only 0.557% of the
+mask pixels. That is why Orchard draws directly on the 160×120 grid.
+To repeat, pass the directory of numbered JPEGs as a second argument to
+`erasures.py`. The experiment reports counts and doesn't export footage.
 
 ## Why a million waits fit and 2,048 landscapes don't
 

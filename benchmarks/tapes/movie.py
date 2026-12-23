@@ -50,10 +50,7 @@ def pages(packet):
         yield from (page for page in stripe if page is not None)
 
 
-def collect(frames):
-    found = {}
-    tag = None
-    count = 0
+def valid_pages(frames):
     last = None
     for raw in frames:
         if raw == last:
@@ -61,7 +58,7 @@ def collect(frames):
         last = raw
         # Avoid running the polynomial decoder on pristine frames.
         data = (
-            np.frombuffer(raw, dtype="u1", count=CAPACITY // 255 * 255)
+            np.frombuffer(raw, dtype="u1", count=len(raw) // 255 * 255)
             .reshape(255, -1)[:203]
             .T.tobytes()
         )
@@ -72,13 +69,21 @@ def collect(frames):
                 continue
             if zlib.crc32(data[:-4]) != int.from_bytes(data[-4:], "big"):
                 continue
+        yield data[:-4]
+
+
+def collect(frames):
+    found = {}
+    tag = None
+    count = 0
+    for data in valid_pages(frames):
         key, n, slot = PAGE.unpack_from(data)
         if not 1 <= n <= MAX_PAGES or slot >= n + math.ceil(n / 4):
             continue
         if tag is not None and (key, n) != (tag, count):
             raise ValueError("mixed cassettes")
         tag, count = key, n
-        found[slot] = data[PAGE.size : -4]
+        found[slot] = data[PAGE.size :]
     if not found:
         raise ValueError("no readable pages")
     chunks = []
@@ -96,8 +101,7 @@ def collect(frames):
     return b"".join(chunks)
 
 
-def write_video(path, sky, packet):
-    sequence = list(pages(packet))
+def write_frames(path, size, pixel_format, frames):
     cmd = [
         "ffmpeg",
         "-v",
@@ -107,9 +111,9 @@ def write_video(path, sky, packet):
         "-f",
         "rawvideo",
         "-pix_fmt",
-        "rgb24",
+        pixel_format,
         "-s",
-        f"{SIDE}x{SIDE}",
+        size,
         "-r",
         "24",
         "-i",
@@ -126,6 +130,16 @@ def write_video(path, sky, packet):
         path.absolute(),
     ]
     with subprocess.Popen(cmd, stdin=subprocess.PIPE) as proc:
+        for frame in frames:
+            proc.stdin.write(frame)
+    if proc.returncode:
+        raise ValueError("video encoding failed")
+
+
+def write_video(path, sky, packet):
+    sequence = list(pages(packet))
+
+    def frames():
         for i, raw in enumerate(sequence):
             bits = np.unpackbits(np.frombuffer(raw, "u1")).reshape(
                 HEIGHT // CELL, SIDE // CELL
@@ -133,13 +147,12 @@ def write_video(path, sky, packet):
             sea = water(bits).resize((SIDE, HEIGHT), Image.Resampling.NEAREST).tobytes()
             for j in range(6):
                 phase = math.tau * (i + j / 6) / len(sequence)
-                proc.stdin.write(scene(sky, phase).tobytes() + sea)
-    if proc.returncode:
-        raise ValueError("video encoding failed")
+                yield scene(sky, phase).tobytes() + sea
+
+    write_frames(path, f"{SIDE}x{SIDE}", "rgb24", frames())
 
 
-def read_video(path):
-    filters = f"fps=12,scale={SIDE}:{SIDE}:flags=lanczos,crop={SIDE}:{HEIGHT}:0:{HORIZON},format=gray"
+def read_frames(path, filters, size):
     cmd = [
         "ffmpeg",
         "-v",
@@ -161,11 +174,19 @@ def read_video(path):
         "pipe:1",
     ]
 
-    def frames(stream):
-        while buf := stream.read(HEIGHT * SIDE):
-            y = np.frombuffer(buf, "u1").reshape(
-                HEIGHT // CELL, CELL, SIDE // CELL, CELL
-            )
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE) as proc:
+        while buf := proc.stdout.read(size):
+            yield np.frombuffer(buf, "u1")
+    if proc.returncode:
+        raise ValueError("video decoding failed")
+
+
+def read_video(path):
+    filters = f"fps=12,scale={SIDE}:{SIDE}:flags=lanczos,crop={SIDE}:{HEIGHT}:0:{HORIZON},format=gray"
+
+    def frames():
+        for buf in read_frames(path, filters, HEIGHT * SIDE):
+            y = buf.reshape(HEIGHT // CELL, CELL, SIDE // CELL, CELL)
             # Sample the center and undo some of the blur from rescaling.
             # Compressed payloads and randomized padding keep the bits balanced.
             cells = y[:, 1:3, :, 1:3].mean(axis=(1, 3))
@@ -176,8 +197,4 @@ def read_video(path):
             sharp = cells + 0.2 * (cells - neighbors)
             yield np.packbits(sharp > cells.mean()).tobytes()
 
-    with subprocess.Popen(cmd, stdout=subprocess.PIPE) as proc:
-        result = collect(frames(proc.stdout))
-    if proc.returncode:
-        raise ValueError("video decoding failed")
-    return result
+    return collect(frames())

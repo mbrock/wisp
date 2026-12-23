@@ -6,9 +6,11 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import fountain
 from cassette import read_image, save_image
 from cover import label
 from movie import CHUNK, MAX_PAGES, collect, pages, read_video, write_video
+from orchard import orchard
 from packing import HEADER, MODES, VERSION, pack, transform, unpack
 from PIL import Image
 from waves import jpeg
@@ -68,12 +70,33 @@ class CassetteTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "mixed"):
             collect([next(pages(b"one")), next(pages(b"two"))])
 
+    def test_fountain(self):
+        packet = random.Random(1).randbytes(14 * fountain.SYMBOL - 1)
+        encoded = list(fountain.pages(packet))
+        self.assertEqual(len(encoded), 28)
+        self.assertEqual(fountain.collect(encoded[14:][::-1]), packet)
+        with self.assertRaises(fountain.InsufficientSymbols):
+            fountain.collect(encoded[:13] * 2)
+        with self.assertRaisesRegex(ValueError, "mixed"):
+            fountain.collect([encoded[0], next(fountain.pages(b"other"))])
+        with self.assertRaisesRegex(ValueError, "capacity"):
+            list(fountain.pages(bytes(fountain.SYMBOL * fountain.MAX_SYMBOLS + 1)))
+
     def test_media(self):
         with TemporaryDirectory() as tmp:
-            for name in ("compact.png", "cover.png", "cover.jpg", "clip.mp4"):
+            for name in (
+                "compact.png",
+                "cover.png",
+                "cover.jpg",
+                "clip.mp4",
+                "orchard.mp4",
+            ):
                 with self.subTest(name=name):
                     path = Path(tmp) / name
-                    if name == "clip.mp4":
+                    if name == "orchard.mp4":
+                        fountain.write_video(path, self.packet, orchard("Test"))
+                        recovered = fountain.read_video(path)
+                    elif name == "clip.mp4":
                         write_video(path, self.sky, self.packet)
                         recovered = read_video(path)
                     else:

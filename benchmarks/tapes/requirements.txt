@@ -2,3 +2,4 @@ numpy>=2.0
 Pillow>=11
 reedsolo==1.7.0
 brotli>=1.2
+raptorq==2.0.2
