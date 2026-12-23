@@ -98,7 +98,8 @@ export function studio(directory) {
   }
 
   return {
-    start, advance, inspect,
+    start, advance, inspect, issue,
+    close: () => db.close(),
     tape: (job, step) => db.prepare("SELECT tape FROM turns WHERE job=? AND step=?").get(job, step)?.tape,
     print: job => db.prepare("SELECT svg FROM prints WHERE job=?").get(job)?.svg,
   };

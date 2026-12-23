@@ -1,0 +1,31 @@
+;;; Two desks share objects with an editor. The host never joins the desks
+;;; or decides whether an edition is ready to print.
+(defun edition (deadline)
+  (let ((box (make-inbox 2)) (alarm (timer-event deadline))
+        (coast (vector 1493)) (ridge (vector 3379))
+        (red (vector 0)) (gold (vector 1)) (blue (vector 2))
+        (plate nil) (ink nil))
+    (let ((show (fn (number)
+                  (set! *room-display*
+                    (list (if plate (vector-get plate 0) 0)
+                          (if ink (+ 1 (vector-get ink 0)) 0)
+                          number (function-call-count #'edition)))))
+          (wait (fn () (eq? alarm (head (select-event! (list alarm (inbox-event box))))))))
+      (call show 0)
+      (room-spawn!
+        (fn ()
+          (set! plate (room-choose! 1 (list (cons 1493 coast) (cons 3379 ridge))))
+          (assert (or (eq? plate coast) (eq? plate ridge)))
+          (call show 0)
+          (send-message! box :plate)))
+      (room-spawn!
+        (fn ()
+          (set! ink (room-choose! 2 (list (cons 1 red) (cons 2 gold) (cons 3 blue))))
+          (assert (or (eq? ink red) (eq? ink gold) (eq? ink blue)))
+          (call show 0)
+          (send-message! box :ink)))
+      (unless (or (call wait) (call wait))
+        (let* ((seed (vector-get plate 0))
+               (proof (separate-inks seed (survey seed) (vector-get ink 0)))
+               (number (room-effect! 1 (list-from-vector proof))))
+          (when number (call show number)))))))

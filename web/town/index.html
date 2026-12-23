@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The night edition · Wisp Town</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  .brand svg { width:36px; height:36px }
+  #art { display:block; width:100%; aspect-ratio:848/820 }
+  #art[src^="blob:"] { transform:none }
+  #plates { display:grid; grid-template-columns:1fr 1fr; gap:8px }
+  #plates button { border-color:var(--rule); padding:12px 0 }
+  section { margin-top:20px; padding-top:14px }
+  section .row { margin-bottom:10px }
+  .invite, a { font-size:13px; color:#345c4a; text-decoration:underline; text-underline-offset:3px }
+  .invite { padding:5px 0 }
+  #action { margin-top:18px; text-decoration:none; text-align:center; display:block; border-radius:7px }
+  #action:after { content:' ↓' }
+  #actions { display:flex; gap:8px }
+  #actions button { border:1px solid var(--rule) }
+  #role { color:var(--muted) }
+  @media(max-width:760px) { #art { width:min(68%,30vh) } #role { font-size:10px } }
+</style>
+<header>
+  <div class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M2 30V15L10 7l8 8v15M18 30V11l8-8 8 8v19Z" stroke="currentColor" stroke-width="2" fill="none"/><path d="M1 30h34M10 30v-9M26 17v-5" stroke="currentColor" stroke-width="3"/></svg>Wisp Town</div>
+  <span class="subtitle">The night edition</span>
+  <button id="new">New edition ＋</button>
+</header>
+<p role="alert" id="notice" hidden></p>
+<main hidden>
+  <figure>
+    <div class="mat"><img id="art" alt="Landscape proof"></div>
+    <figcaption><span id="caption"></span><span id="medium"></span></figcaption>
+  </figure>
+  <article>
+    <div class="row mono"><span id="status" role="status"></span><span id="role"></span></div>
+    <h1>The night edition</h1>
+    <p id="description"></p>
+    <small id="deadline"></small>
+    <section><div class="row"><h2>Picture desk</h2><button class="invite" id="picture" hidden>Copy picture link</button></div><div id="plates"></div></section>
+    <section><div class="row"><h2>Ink desk</h2><button class="invite" id="ink" hidden>Copy ink link</button></div><div id="inks"></div></section>
+    <div id="actions"></div>
+    <a id="action" hidden>Download numbered SVG</a>
+    <section><div class="row"><h2>Room journal</h2><small id="count"></small></div><ol></ol></section>
+  </article>
+</main>
+<footer>Each desk answers once. The second answer issues a local print. Bookmark this page to come back to the same room.</footer>
+<script type="module" src="/client.mjs"></script>
+</html>

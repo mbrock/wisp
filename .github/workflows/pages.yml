@@ -48,7 +48,7 @@ jobs:
         run: node web/transcript-test.mjs web/pages/dist/wisp.wasm
 
       - name: Restore native checkpoints in WebAssembly and recover killed workers and hosts
-        run: node --test web/press/test.mjs web/agent/test.mjs
+        run: node --test web/press/test.mjs web/agent/test.mjs web/town/test.mjs
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5

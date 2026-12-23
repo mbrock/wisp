@@ -33,6 +33,10 @@ Run [[file:web/agent/README.md][Fieldwork]] with =make agent= and =OPENAI_API_KE
 Wisp with a durable Lisp agent. Fork a question, inspect the waiting
 processes in WebAssembly, or move a draft to another host for review.
 
+Try [[file:web/town/README.md][Wisp Town]] with =make town=. Give two people separate links to
+the picture and ink desks of one edition. Restart the server between
+answers. The same editor wakes up and files a single numbered print.
+
 Feel free to join the [[https://discord.gg/BeKtM3x687][Wisp Discord chat]] if you're interested
 in following the development work, hacking on the system, or
 chatting about Lisp, WebAssembly, and Zig.
