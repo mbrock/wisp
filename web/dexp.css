@@ -1,0 +1,81 @@
+/* Parentheses belong to the entire expression. Keep them light even when
+   several close together, and let the eye follow the innermost pair. */
+.dexp {
+  --bracket: light-dark(#aba99f, #60605f);
+  --verb: light-dark(#784068, #f3a0ae);
+  --local: light-dark(#11655e, #8bd6c4);
+  --literal: light-dark(#785109, #edc77a);
+  --effect: light-dark(#ae330d, #ffa586);
+  --wash: light-dark(#c6eae2, #204b44);
+  container-type: inline-size;
+  overflow-x: auto;
+  line-height: 1.6;
+}
+.dexp .wisp.value, .dexp .wisp.list > .wisp.value {
+  width: max-content;
+}
+.dexp .wisp.value {
+  color: var(--text);
+  white-space: nowrap;
+  font-weight: 400;
+}
+.dexp .wisp.string {
+  max-width: max(10em, 100cqi - 3em);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dexp .wisp.list {
+  display: inline-grid;
+  align-items: start;
+  justify-items: start;
+  grid-auto-flow: column;
+  grid-template-columns: var(--label, max-content);
+  gap: .21em .46em;
+  padding: .07em .38em;
+  border: 1px solid var(--bracket);
+  border-block: 0;
+  border-radius: .46em / .72em;
+  min-height: 1.45em;
+  vertical-align: top;
+}
+.dexp .list[data-layout="1"] { grid-template-columns: auto; grid-auto-flow: row; }
+.dexp .list[data-layout="2"] { grid-template-columns: max-content 1fr; grid-auto-flow: row; }
+.dexp .list[data-layout="3"] { grid-template-columns: max-content max-content 1fr; grid-auto-flow: row; }
+.dexp .list[data-layout="args"] { grid-template-columns: repeat(var(--args), max-content); grid-auto-flow: row; }
+.dexp [data-layout="args"] > :first-child,
+.dexp [data-layout="2"] > :nth-child(n+3),
+.dexp [data-layout="3"] > :nth-child(n+4) { grid-column: 1 / -1; }
+.dexp .list[data-role="bindings"] > .wisp.list { justify-self: stretch; width: auto; }
+.dexp .list:hover:not(:has(.list:hover)) { border-color: var(--text); }
+.dexp .symbol { text-transform: lowercase; }
+.dexp .symbol:is([data-package-name=WISP], [data-package-name=KEYWORD]) > .package-name { display: none; }
+.dexp .package-name::after,
+.dexp [data-package-name=KEYWORD] > .symbol-name::before { content: ":"; }
+.dexp .list[data-callee="WISP:QUOTE"],
+.dexp .list[data-callee="WISP:BACKQUOTE"] { border: none; padding: 0; column-gap: .08em; }
+.dexp [data-callee="WISP:QUOTE"] > [data-symbol-name=QUOTE] > * { display: none; }
+.dexp [data-callee="WISP:QUOTE"] > [data-symbol-name=QUOTE]::before { content: "′"; padding: 0; }
+.dexp .string::before { content: "“"; }
+.dexp .string::after { content: "”"; }
+.dexp .wisp:is(.number, .string, [data-package-name=KEYWORD]) { color: var(--literal); }
+.dexp .wisp.symbol[data-role="call"] { color: var(--verb); }
+.dexp .wisp.symbol[data-role="definition"] { font-weight: 700; }
+.dexp .wisp.symbol[data-role="effect"] { color: var(--effect); font-weight: 650; }
+.dexp .wisp.symbol:is([data-role="binding"], [data-role="use"]) {
+  color: var(--local);
+  border-radius: .18em;
+  cursor: pointer;
+}
+.dexp .wisp.symbol[data-role="binding"] { font-weight: 600; }
+.dexp .symbol[data-lit] {
+  background: var(--wash);
+  box-shadow: 0 0 0 .12em var(--wash);
+}
+.dexp .cursor:not(:empty, :has(.cm-editor)) {
+  justify-self: start;
+  align-self: start;
+  padding: 0;
+  margin: 0;
+  background: #ffed9326;
+  outline: 1px solid var(--focus);
+}

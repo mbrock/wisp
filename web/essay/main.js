@@ -1,6 +1,7 @@
 import { inks, printSVG } from "../press/print.mjs";
 import { photo } from "../cassette/pixels.mjs";
 import { unpack } from "../cassette/packet.mjs";
+import { typeset } from "../dexp.js";
 import wasm from "../../core/zig-out/bin/sandbox.wasm";
 
 const byId = (id) => document.getElementById(id);
@@ -11,6 +12,36 @@ const print = byId("print");
 const say = (s) => byId("readout").textContent = s;
 const log = (s) => byId("ticket").textContent = s;
 let vm, tape, module, plate;
+
+const artist = document.querySelector("#call .dexp");
+const issue = artist.querySelector('[data-symbol-name="ISSUE"]').closest('[data-callee="WISP:PERFORM!"]');
+const binding = document.createElement("div");
+binding.id = "binding";
+binding.setAttribute("aria-live", "polite");
+artist.after(binding);
+let current, values = {};
+function inspect(name) {
+  current = name;
+  binding.textContent = values[name] != null ? `${name.toLowerCase()} → ${values[name]}`
+    : "Tap a green name to follow its value.";
+}
+inspect();
+for (const figure of document.querySelectorAll(".example")) {
+  const view = figure.querySelector(".dexp");
+  const source = figure.querySelector("pre");
+  const toggle = figure.querySelector("button");
+  function showSource(show) {
+    source.hidden = !show;
+    view.hidden = show;
+    if (view === artist) binding.hidden = show;
+    toggle.textContent = show ? "Show DEXP" : "Show source";
+  }
+  figure.querySelector("figcaption").hidden = false;
+  toggle.onclick = () => showSource(source.hidden);
+  showSource(false);
+  typeset(view, view === artist ? { inspect } : {});
+}
+
 function evaluate(form) {
   const src = new TextEncoder().encode(form);
   new Uint8Array(vm.memory.buffer, vm.source(), src.length).set(src);
@@ -23,6 +54,17 @@ function turn(form) {
   return value.slice(2, -1).split(" ").map(Number);
 }
 function render(p, serial) {
+  // The :issue request carries the plate, including the survey and ink.
+  // A receipt becomes a value only once the registrar confirms it.
+  values = {
+    SEED: p[2], TERRAIN: `${p.length - 7} heights`, INK: `${p[4]} · ${inks[p[4]]}`,
+    PLATE: `${p.length - 2} entries · light at (${p[5]}, ${p[6]})`,
+    NUMBER: serial ?? "waiting for a receipt",
+  };
+  issue.classList.toggle("waiting", !serial);
+  document.querySelector("#call figcaption span").textContent = serial
+    ? `press.wisp · Receipt ${serial}` : "press.wisp · Waiting for a receipt";
+  inspect(current);
   const svg = printSVG(p, serial);
   print.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
   print.alt = `Silver Valley in ${inks[p[4]]}, ${

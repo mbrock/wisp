@@ -8,3 +8,9 @@
 (do
   (defun square (n) (* n n))
   (square 9))
+
+(let* ((width 6)
+       (height 7)
+       (area (* width height))
+       (perimeter (* 2 (+ width height))))
+  (list :area area :perimeter perimeter))

@@ -23,6 +23,7 @@ import cm from "./lib/codemirror.js";
 import * as grammar from "./lib/wisplang.js";
 import { Wisp, WASD, domCode, promiseHooks } from "./wisp.js";
 import WASI from "./wasi.js";
+import { typeset } from "./dexp.js";
 
 const systems = new Map();
 let nextSystemId = 1;
@@ -435,5 +436,6 @@ window.git_http = git.http;
 window.wisp = {
   ...promiseHooks,
   startEditor,
+  typesetEditor: root => typeset(root, { editable: true }),
   domCode,
 };

@@ -946,6 +946,7 @@
         (do
          (idom-patch! (query-selector "wisp-frame")
                       (make-callback 'draw-app) forms)
+         (js-call *wisp* "typesetEditor" (query-selector "wisp-window.file > main"))
          (install-host-controls!)
          (install-system-browser!)))))
 

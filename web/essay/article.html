@@ -275,10 +275,41 @@
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
-    mark {
+    @@DEXP_CSS@@
+    .example {
+      padding: 0 1em .85em;
+      background: var(--soft);
+      margin: 1.35em 0;
+      break-inside: avoid;
+    }
+    .example figcaption {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      border-bottom: 1px solid var(--line);
+      margin: 0 0 .9em;
+      font-size: 13px;
+    }
+    .example button {
       background: none;
+      border: none;
+      font-size: inherit;
+      padding-inline: 0;
       color: var(--accent);
-      font-weight: 700;
+      white-space: nowrap;
+    }
+    .example button:hover { text-decoration: underline; }
+    .example .dexp { font: clamp(15px, 2.3vw, 18px)/1.55 var(--sans); padding: 3px; }
+    .example pre { background: none; padding: 0; margin: 0; }
+    .example .list.waiting {
+      background: light-dark(#ffe1cb, #502f21);
+      border-color: var(--effect);
+    }
+    #binding {
+      font: var(--small)/1.5 var(--sans);
+      color: var(--muted);
+      padding-top: .9em;
     }
     pre code {
       font: inherit;
@@ -537,6 +568,7 @@
         padding: 14px 10px;
         font-size: clamp(11.5px,3.22vw,15px);
       }
+      .example { margin-inline: -10px; padding-inline: 10px; }
       td,
       th {
         padding: 9px 3px;
@@ -605,17 +637,8 @@
         <section id="call">
           <p
             class="big">Wisp is an experimental Lisp system, written in Zig, that runs natively and in WebAssembly. Its most interesting property is what you can do with an unfinished computation. You can look inside it, give it to somebody else, or keep two copies and disagree about what should happen next.</p>
-          <p>Here is the function that made the print. In Lisp the name of the operation goes just inside the opening parenthesis, so <code>(survey seed)</code> means “call <code>survey</code> with <code>seed</code>.” The two calls in color are the places where the artist needs help from the outside world.</p>
-          <pre><code>(defun make-print (seed)
-  (let* ((terrain (survey seed))
-         (ink
-           <mark>(perform! (list :approve seed))</mark>)
-         (plate
-           (separate-inks seed terrain ink))
-         (number
-           <mark>(perform! (list :issue plate))</mark>))
-    (send-message! *receipts*
-                   (cons number plate))))</code></pre>
+          <p>Here is the function that made the print. Wisp draws the parentheses around everything they enclose. The first name inside tells you what to do: <code>(survey seed)</code> means “call <code>survey</code> with <code>seed</code>.” The two <code>perform!</code> calls are where the artist needs help from the outside world.</p>
+          @@ARTIST@@
           <p>Read the bindings from top to bottom. When the artist asks for approval, <code>terrain</code> already holds 774 heights. The variable <code>ink</code> has no value yet. Somewhere else in the same Lisp world, a second task, the registrar, is listening to an empty mailbox.</p>
           <p>That is what went into the file. Each button above restores it afresh. Wisp takes your answer, computes a plate and runs until it asks the press to issue a numbered print. JavaScript draws the plate as an SVG. The light moves; the mountains stay put. The survey’s own call counter still reads one.</p>
           <p>Leave the artist waiting for the number. We’ll come back to it.</p>
@@ -635,8 +658,7 @@
         <section id="machine">
           <h2>Where does the rest of an addition live?</h2>
           <p>Open the <a href="https://mbrock.github.io/wisp/?transcript">present-day transcript</a>. One calculation has produced 41. Another has asked a question:</p>
-          <pre><code>(+ 1 <mark>(accept 'integer
-             "Which number should I increment?")</mark>)</code></pre>
+          @@ADDITION@@
           <p>Click the 41. The second calculation returns 42. Try <b>Fork image</b> before answering and you can give the two copies different numbers. While one waits, you can work on something else in the same transcript.</p>
           <p>What has to survive the wait? The addition has picked its function and evaluated its first argument. It still owes you the addition itself, and whatever its caller will do with the sum. That outstanding work is a <strong>continuation</strong>. You can picture this little piece of it as <code>(+ 1 □)</code>.</p>
           <p>In a simple interpreter written with recursive calls, much of that knowledge lives on the interpreter’s own stack. Wisp’s original evaluator took small, explicit steps, a design known as a CEK machine. It named its three registers <code>term</code>, <code>scopes</code> and <code>plan</code>: what am I evaluating, what do the names mean here, and what will I do with the answer? The modern machine has more registers, but you can still ask it those questions.</p>
@@ -648,9 +670,7 @@
           <h2>The debugger grew into a user interface</h2>
           <p>In July 2026 Wisp picked up deep effect handlers, asynchronous operations expressed through them, and an interactive condition debugger. By October it could capture a segment of a computation, share its frames and copy a frozen frame only when execution needed to change it.</p>
           <p>One of the most interesting descendants of the old notebook is the humble clickable 41. The idea comes into focus with a less printable object:</p>
-          <pre><code>(let ((x (vector 41)))
-  (present x 'receipt)
-  (eq? x (accept 'receipt "Which receipt?")))</code></pre>
+          @@RECEIPT@@
           <p>Select the presented receipt and the result is true. The waiting code got back the very vector it showed you. A newly constructed vector with the same contents wouldn’t do. This is the idea of a <em>presentation</em> from the Common Lisp Interface Manager: output can later serve as input, with its identity intact.</p>
           <p>It also suggests an answer to an old irritation with programming for the web. If a program needs to ask two questions, sometimes the most faithful description of the interface is a function that asks one, thinks, then asks the other. The state has to live somewhere. Here it can live in the local variables of the function that cares about the answers.</p>
           <p>December’s <a href="@@ROOT@@/ENGINES.md">engines</a> gave such functions company. A driver can advance a computation for a bounded turn, see why it stopped and answer a wait with a matching ticket. Lisp builds mailboxes, serial actors and groups of tasks on top of that operation. In the transcript, a second error raised while you’re answering the first can have its own debugger. Fix the inner error and the outer conversation continues.</p>
@@ -768,6 +788,7 @@
         </details>
         <details>
           <summary>How the live example works, source and licenses</summary>
+          <p>The curved lines around each expression are its parentheses. In Wisp’s <a href="https://mbrock.github.io/wisp/">structure editor</a> you can select the whole thing and press <kbd>e</kbd> to evaluate it. The same <a href="https://github.com/mbrock/wisp/blob/master/web/dexp.wisp">Lisp program</a> draws the examples here. The page borrows a trick from <a href="https://github.com/mbrock/zoot">Zoot</a> and <a href="https://github.com/mbrock/filnix/blob/af72cfac0fc68d0dda4ba3b54257efc66783c592/nanofil/docs/dterm.md">Filnix</a>: keep several ways of arranging each expression until you know how much room its neighbors need.</p>
           <p>Native <code>wisp drive</code> evaluated the <a href="@@ROOT@@/web/press/press.wisp">press program</a> with <code>(start-press 3379)</code> and a small <code>cassette-main</code> for the pocket player. The resulting tape was packed with <code>--q1</code>. This page reads the JPEG’s original pixels, verifies the decoded tape against its known SHA-256, and creates a fresh <a href="@@ROOT@@/core/sandbox.zig">Wisp Wasm instance</a> for each ink. The three proofs use the <a href="@@ROOT@@/web/press/print.mjs">same renderer as the studio</a>. The page accepts no user code or external tapes. If WebAssembly is unavailable it shows a static proof from the native run.</p>
           <p>Source: <a href="https://github.com/mbrock/wisp/tree/master/web/essay">the interactive essay</a> and <a href="https://github.com/mbrock/wisp/tree/132929b3464ad50479df28f2c445461d56fb8b15">Wisp at 132929b</a>, AGPL-3.0. This is an independent copy of the print shop. The full studio’s database, receipt log and crash test are not part of this page.</p>
           <details>

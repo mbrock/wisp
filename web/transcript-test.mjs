@@ -5,6 +5,7 @@ import { argv } from "node:process";
 import { Wisp, WASD } from "./wisp.js";
 import WASI from "./wasi.js";
 import { turn } from "./transcript.js";
+import { addition, receipt } from "./essay/examples.mjs";
 
 const path = argv[2] ?? new URL("../core/zig-out/bin/wisp.wasm", import.meta.url);
 const wasi = new WASI();
@@ -68,7 +69,7 @@ settle("click", last("button")[0]);
 settle("input", last("input")[0], "(+ 2 3)");
 assert.equal(result(), "(+ 2 3)");
 
-run(`(let ((x (vector 41))) (present x 'receipt) (eq? x (accept 'receipt "Which?")))`);
+run(receipt);
 const pick = last("accept")[0];
 run("(vector 41)");
 settle("pick", pick, last("result")[0]);
@@ -76,6 +77,11 @@ assert.equal(last("accept")[0], pick);
 ctx.snapshot();
 settle("pick", pick, last("value")[0]);
 assert.equal(result(), "T");
+run("41");
+const fortyOne = last("result")[0];
+run(addition);
+settle("pick", last("accept")[0], fortyOne);
+assert.equal(result(), "42");
 run(`(accept 'integer "Number")`);
 const number = last("accept")[0];
 settle("source", number, '"41"');

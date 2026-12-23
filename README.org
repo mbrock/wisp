@@ -417,6 +417,17 @@ its result to the listener.  Press =i= to edit the selection and
 =Enter= to apply the edit.  Reloading starts a fresh system;
 playground edits are not automatically saved.
 
+The curved sides of each list are its parentheses. This is DEXP:
+the boxes you see are the forms the editor reads back. Point at a
+local name to follow its binding. Try =width= in the last example,
+then change 6 to 8 and evaluate the whole expression again.
+
+The [[https://mbrock.github.io/wisp/essay/#call][illustrated essay]] uses the same Lisp renderer at build time.
+Tap =ink= to see the value from the running print shop, or choose
+/Show source/ to copy the original Lisp. The layout search borrows
+from [[https://github.com/mbrock/zoot][Zoot]] and [[https://github.com/mbrock/filnix/blob/af72cfac0fc68d0dda4ba3b54257efc66783c592/nanofil/docs/dterm.md][Filnix's dterm]]: each box offers several arrangements,
+and the browser picks the shortest one that fits the available width.
+
 To build the same static artifact locally:
 
 #+BEGIN_SRC sh

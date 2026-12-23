@@ -14,7 +14,7 @@
 // Public License along with Wisp. If not, see
 // <https://www.gnu.org/licenses/>.
 
-const cacheName = "wisp-workbench-v2";
+const cacheName = "wisp-workbench-v3";
 const assets = [
   "./",
   "./index.html",
@@ -24,6 +24,8 @@ const assets = [
   "./wasi.js",
   "./js.wisp",
   "./dexp.wisp",
+  "./dexp.js",
+  "./dexp.css",
   "./demo.wisp",
   "./transcript.wisp",
   "./transcript.js",

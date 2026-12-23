@@ -23,7 +23,7 @@ pages: web
 	mkdir -p web/pages/lib web/pages/dist
 	cp web/index.html web/index.css web/index.js \
 	  web/wisp.js web/wasi.js web/service-worker.js \
-	  web/js.wisp web/dexp.wisp web/demo.wisp \
+	  web/js.wisp web/dexp.wisp web/dexp.js web/dexp.css web/demo.wisp \
 	  web/transcript.wisp web/transcript.js web/transcript.css \
 	  web/pages/
 	cp web/lib/*.js web/lib/*.js.map web/pages/lib/
@@ -49,7 +49,7 @@ dev-native:
 	cd core && zig build -Doptimize=fast -Dbytecode
 	cd web && ../core/zig-out/bin/wisp serve 8767 static.wisp \
 	  index.html index.js index.css service-worker.js dist/wisp.wasm=../core/zig-out/bin/wisp.wasm \
-	  transcript.wisp transcript.js transcript.css \
+	  dexp.js dexp.css transcript.wisp transcript.js transcript.css \
 	  lib/idom.js lib/codemirror.js lib/git.js lib/wisplang.js wisp.js wasi.js js.wisp dexp.wisp demo.wisp
 clean:; rm -rf web/dist/* core/zig-*
 deploy:; cp web/dist/* /restless/www/wisp/
