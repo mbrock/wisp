@@ -35,6 +35,8 @@ pages: web
 	  web/dist/cassette/*.js web/pages/cassette/
 	cat web/cassette/notices.txt web/node_modules/brotli-dec-wasm/LICENSE-MIT.txt \
 	  web/node_modules/raptorq/LICENSE > web/pages/cassette/notices.txt
+	mkdir -p web/pages/essay
+	node web/essay/build.mjs
 	touch web/pages/.nojekyll
 dev: web
 	cd web && deno run \

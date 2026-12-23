@@ -1,0 +1,773 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Wisp · How long can a function call last?</title>
+    <meta name="description"
+      content="The story of Wisp, a portable Lisp machine. Open a JPEG and finish a computation that started on another computer.">
+    <style>
+    [hidden] {
+      display: none!important;
+    }
+    :root {
+      color-scheme: light dark;
+      --bg: light-dark(#fff,#161616);
+      --soft: light-dark(#f4f4f3,#222);
+      --text: light-dark(#1c1c1b,#ededec);
+      --muted: light-dark(#62625f,#b4b4b0);
+      --line: light-dark(#dededb,#41413f);
+      --accent: light-dark(#b23813,#ffa586);
+      --alert: light-dark(#b3261e,#f2a29b);
+      --context: light-dark(#a9a9a5,#6a6a66);
+      --sans: system-ui,-apple-system,sans-serif;
+      --mono: ui-monospace,'SFMono-Regular','Liberation Mono',monospace;
+      --read: 665px;
+      --size: clamp(17px,1.8vw,19px);
+      --small: 14px;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: var(--size)/1.55 Georgia,'Times New Roman',serif;
+    }
+    main {
+      max-width: 1060px;
+      margin: 0 auto;
+      padding: 0 28px 70px;
+    }
+    a,
+    summary {
+      color: var(--accent);
+      text-underline-offset: 3px;
+      text-decoration-thickness: 1px;
+    }
+    summary {
+      cursor: pointer;
+    }
+    a:hover,
+    summary:hover {
+      text-decoration: underline;
+    }
+    small,
+    figcaption,
+    .status,
+    footer,
+    nav,
+    details {
+      font: var(--small)/1.5 var(--sans);
+      color: var(--muted);
+    }
+    h1,
+    h2,
+    h3,
+    b,
+    strong {
+      font-weight: 650;
+    }
+    h1,
+    h2,
+    h3 {
+      font-family: var(--sans);
+      text-wrap: balance;
+      line-height: 1.08;
+      margin: 0 0 .65em;
+      letter-spacing: -.047em;
+    }
+    h1 {
+      font-size: clamp(43px,5.35vw,66px);
+      line-height: 1.015;
+      letter-spacing: -.062em;
+      margin-bottom: .4em;
+    }
+    h2,
+    h3 {
+      font-size: clamp(26px,3.7vw,34px);
+    }
+    h3 {
+      margin: .2em 0 .5em;
+    }
+    p {
+      margin: 0 0 1em;
+      max-width: 68ch;
+      text-wrap: pretty;
+    }
+    figure {
+      margin: 1.6em 0;
+    }
+    figcaption {
+      margin: .75em auto 0;
+      max-width: var(--read);
+    }
+    img {
+      display: block;
+      max-width: 100%;
+    }
+    button,
+    input {
+      font: 550 var(--small) var(--sans);
+      color: inherit;
+      min-height: 42px;
+      padding: 8px 13px;
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      background: var(--bg);
+    }
+    button {
+      cursor: pointer;
+    }
+    button[aria-pressed=true],
+    button.primary:enabled {
+      background: var(--text);
+      color: var(--bg);
+      border-color: var(--text);
+    }
+    button:enabled:hover {
+      border-color: var(--text);
+    }
+    button:disabled,
+    input:disabled {
+      cursor: default;
+      color: var(--muted);
+    }
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 4px;
+    }
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      padding: 21px 0;
+      border-bottom: 1px solid var(--line);
+      font-weight: 500;
+    }
+    nav a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+    nav a[aria-current] {
+      color: var(--accent);
+    }
+    nav a:first-child {
+      margin-right: auto;
+      font: bold var(--size) var(--mono);
+      letter-spacing: -1px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      color: var(--text);
+    }
+    nav svg {
+      width: 33px;
+      color: var(--accent);
+    }
+    .lead {
+      display: grid;
+      grid-template-columns: 1fr 48%;
+      align-items: center;
+      gap: 5%;
+      padding: clamp(34px,5vw,62px) 0;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 46px;
+    }
+    .lead p {
+      max-width: 41ch;
+    }
+    .lead figure {
+      margin: 0;
+    }
+    .lead img,
+    .finish img {
+      width: 100%;
+      height: auto;
+      box-shadow: 0 0 0 1px var(--line);
+    }
+    #inks {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin: 1.35em 0 .65em;
+    }
+    .status {
+      min-height: 3em;
+      line-height: 1.5;
+    }
+    #caption {
+      color: var(--accent);
+    }
+    .folio {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: .25em;
+      flex-wrap: wrap;
+      font-family: var(--mono);
+      font-size: var(--small);
+    }
+    article,
+    footer {
+      max-width: var(--read);
+      margin: auto;
+    }
+    section {
+      margin: 2.6em 0;
+      scroll-margin: 22px;
+    }
+    section:first-child {
+      margin-top: 0;
+    }
+    section h2 {
+      max-width: 26ch;
+    }
+    .big {
+      font: 500 var(--size)/1.5 var(--sans);
+      letter-spacing: -.018em;
+    }
+    blockquote {
+      border-left: 3px solid var(--accent);
+      margin: 1.35em 0;
+      padding-left: 1.15em;
+      font-style: italic;
+    }
+    blockquote p {
+      margin-bottom: .3em;
+    }
+    blockquote cite {
+      display: block;
+      font: var(--small)/1.4 var(--sans);
+      color: var(--muted);
+    }
+    code,
+    pre,
+    .num {
+      font: calc(var(--size)*.86)/1.5 var(--mono);
+    }
+    pre {
+      font-size: clamp(12px,2.45vw,16px);
+      background: var(--soft);
+      padding: 1.15em;
+      margin: 1.4em 0;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    mark {
+      background: none;
+      color: var(--accent);
+      font-weight: 700;
+    }
+    pre code {
+      font: inherit;
+    }
+    details pre {
+      max-height: 26em;
+      overflow: auto;
+      font-size: 13px;
+    }
+    details {
+      border-top: 1px solid var(--line);
+      padding: .9em 0;
+    }
+    details p,
+    details ul {
+      margin: 1em 0 0;
+    }
+    summary {
+      font-weight: 600;
+    }
+    .wide {
+      margin-inline: calc(-1 * clamp(0px, (100vw - 745px) / 2, 85px));
+    }
+    .wide img {
+      width: 100%;
+      height: auto;
+    }
+    .early {
+      max-width: 100%;
+    }
+    .early img {
+      border: 1px solid var(--line);
+    }
+    table {
+      width: 100%;
+      font: var(--small)/1.45 var(--sans);
+      border-collapse: collapse;
+      font-variant-numeric: tabular-nums;
+    }
+    th,
+    td {
+      text-align: right;
+      border-bottom: 1px solid var(--line);
+      padding: 11px 8px;
+    }
+    th:first-child {
+      text-align: left;
+      padding-left: 0;
+    }
+    td:last-child,
+    th:last-child {
+      padding-right: 0;
+    }
+    thead th {
+      font-weight: 500;
+      color: var(--muted);
+      vertical-align: bottom;
+    }
+    tbody th {
+      font-weight: 450;
+    }
+    tr.focus > * {
+      color: var(--accent);
+      font-weight: 680;
+    }
+    caption {
+      text-align: left;
+      font-weight: 630;
+      margin: 0 0 .6em;
+    }
+    .side,
+    .finish {
+      display: grid;
+      grid-template-columns: 38% 1fr;
+      gap: 6%;
+      align-items: center;
+    }
+    .side figcaption {
+      margin: 0;
+    }
+    .side img {
+      width: 100%;
+      height: auto;
+      margin: auto;
+    }
+    .side strong {
+      display: block;
+      font: 600 var(--size)/1.3 var(--sans);
+      color: var(--text);
+      margin-bottom: .45em;
+    }
+    #size {
+      font-family: var(--mono);
+      display: block;
+      margin-top: .75em;
+    }
+    .finish {
+      border-block: 1px solid var(--line);
+      padding: 26px 0;
+      margin: 2em 0 1.45em;
+    }
+    .finish img {
+      grid-area: 1/1;
+    }
+    .finish > div {
+      grid-column: 2;
+    }
+    .finish label {
+      font: var(--small) var(--sans);
+      display: block;
+      margin: 1em 0 .35em;
+    }
+    .finish input {
+      width: 6.5em;
+      font: 16px var(--mono);
+    }
+    .line {
+      display: flex;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+    .finish small {
+      display: block;
+      margin-top: 10px;
+    }
+    .finish p {
+      font: var(--small)/1.55 var(--sans);
+      margin: 0;
+    }
+    .end {
+      font-style: italic;
+    }
+    footer {
+      padding-top: 15px;
+    }
+    footer li {
+      margin-bottom: .75em;
+    }
+    footer ul {
+      padding-left: 1.3em;
+    }
+    footer > p {
+      margin-top: 1em;
+    }
+    footer a {
+      overflow-wrap: anywhere;
+    }
+    @media (max-width:790px) {
+      main {
+        padding-inline: 22px;
+      }
+      .lead {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding-top: 30px;
+        margin-bottom: 32px;
+      }
+      .intro {
+        width: 100%;
+      }
+      .lead p {
+        max-width: none;
+      }
+      .lead figure {
+        width: 100%;
+        max-width: 440px;
+      }
+      .lead img {
+        max-height: 45vh;
+        object-fit: contain;
+        width: auto;
+        margin: auto;
+      }
+      .lead .folio {
+        justify-content: center;
+        gap: 12px;
+      }
+      .status {
+        min-height: 1.5em;
+      }
+      #inks {
+        margin: .9em 0 .45em;
+      }
+      .lead h1 {
+        max-width: 16ch;
+      }
+      nav {
+        gap: 16px;
+        padding: 15px 0;
+      }
+      .wide {
+        margin-inline: 0;
+      }
+    }
+    @media (max-width:560px) {
+      main {
+        padding-inline: 18px;
+      }
+      nav {
+        gap: 12px;
+      }
+      nav a:last-child {
+        display: none;
+      }
+      nav svg {
+        width: 28px;
+      }
+      h1 {
+        font-size: 41px;
+      }
+      .lead {
+        padding-top: 24px;
+        padding-bottom: 24px;
+        gap: 14px;
+      }
+      .lead h1 {
+        max-width: 15ch;
+      }
+      #inks button {
+        flex: 1;
+        padding-inline: 6px;
+      }
+      .status {
+        min-height: 42px;
+      }
+      #readout {
+        display: block;
+      }
+      section {
+        margin: 2.3em 0;
+      }
+      .early {
+        margin-inline: -18px;
+        max-width: none;
+      }
+      .early figcaption {
+        margin-inline: 18px;
+      }
+      .side,
+      .finish {
+        grid-template-columns: 1fr;
+        gap: 18px;
+      }
+      .side img {
+        width: 75%;
+      }
+      .finish img {
+        width: 68%;
+      }
+      .finish > div {
+        grid-column: 1;
+      }
+      pre {
+        margin-inline: -10px;
+        padding: 14px 10px;
+        font-size: clamp(11.5px,3.22vw,15px);
+      }
+      td,
+      th {
+        padding: 9px 3px;
+      }
+      table {
+        font-size: 13px;
+      }
+      .finish {
+        margin-top: 1.4em;
+      }
+      .line button {
+        flex: 1;
+      }
+      .folio {
+        font-size: 13px;
+      }
+    }
+    @media (pointer:coarse) {
+      button,
+      input {
+        min-height: 44px;
+      }
+    }
+    @media print {
+      nav,
+      #inks,
+      form,
+      details {
+        display: none;
+      }
+      .lead {
+        display: grid;
+        grid-template-columns: 1fr 42%;
+      }
+      section,
+      figure,
+      pre {
+        break-inside: avoid;
+      }
+      body {
+        font-size: 12pt;
+      }
+      a {
+        color: inherit;
+      }
+    }
+    </style>
+  </head>
+  <body>
+    <main id="beginning">
+      <nav
+        aria-label="In this essay"><a href="#beginning"><svg viewBox="0 0 34 22" aria-hidden="true"><path fill="currentColor" d="M0 1H8L11 14L14 4H20L23 14L26 1H34L27 21H20L17 12L14 21H7Z"/></svg>Wisp</a><a href="#history">Origins</a><a href="#speed">Speed</a><a href="#return">The receipt</a><a href="#notes">Sources</a></nav>
+      <header class="lead">
+        <div class="intro">
+          <h1>How long can a function call last?</h1>
+          <p>A Lisp program on a Linux machine drew six mountain ridges, asked which ink to use, and stopped. The process that asked the question no longer exists.</p>
+          <p>Choose an ink. Your browser will return from the call that started on Linux.</p>
+          <div id="inks" role="group"
+            aria-label="Resume a copy with this ink"><button disabled>Vermilion</button><button disabled>Marigold</button><button disabled>Moonrise</button></div>
+          <div class="status" id="readout"
+            aria-live="polite">Reading the saved program from a JPEG…</div>
+        </div>
+        <figure><img id="print" width="848" height="820" src="@@PROOF@@" alt="Native proof of Silver Valley in vermilion"><figcaption class="folio"><span>Wisp Press</span><span id="caption">Native proof</span></figcaption></figure>
+      </header>
+      <article>
+        <section id="call">
+          <p
+            class="big">Wisp is an experimental Lisp system, written in Zig, that runs natively and in WebAssembly. Its most interesting property is what you can do with an unfinished computation. You can look inside it, give it to somebody else, or keep two copies and disagree about what should happen next.</p>
+          <p>Here is the function that made the print. In Lisp the name of the operation goes just inside the opening parenthesis, so <code>(survey seed)</code> means “call <code>survey</code> with <code>seed</code>.” The two calls in color are the places where the artist needs help from the outside world.</p>
+          <pre><code>(defun make-print (seed)
+  (let* ((terrain (survey seed))
+         (ink
+           <mark>(perform! (list :approve seed))</mark>)
+         (plate
+           (separate-inks seed terrain ink))
+         (number
+           <mark>(perform! (list :issue plate))</mark>))
+    (send-message! *receipts*
+                   (cons number plate))))</code></pre>
+          <p>Read the bindings from top to bottom. When the artist asks for approval, <code>terrain</code> already holds 774 heights. The variable <code>ink</code> has no value yet. Somewhere else in the same Lisp world, a second task, the registrar, is listening to an empty mailbox.</p>
+          <p>That is what went into the file. Each button above restores it afresh. Wisp takes your answer, computes a plate and runs until it asks the press to issue a numbered print. JavaScript draws the plate as an SVG. The light moves; the mountains stay put. The survey’s own call counter still reads one.</p>
+          <p>Leave the artist waiting for the number. We’ll come back to it.</p>
+        </section>
+        <section id="history">
+          <h2>The ambition was there before <code>if</code></h2>
+          <p>On February 9, 2022, Mikael Brockman checked in a small interpreter in C, a copying garbage collector and a browser interface in TypeScript and React. The <a href="https://github.com/mbrock/wisp/blob/3ed1789ef4e681609c87de0440dba30376617db3/README.org">first README</a> already had a fairly precise account of the computer he wanted.</p>
+          <blockquote><p>“I want to have some kind of funny interactive computing platform that’s very social and ‘portable’ in the sense that you should be able to migrate between your browser, your laptop, the cloud, whatever. I haven’t yet figured out how to realize that.”</p><cite>Wisp, initial import · February 2022</cite></blockquote>
+          <p>The commit that implements <code>if</code> comes six commits later. The next day’s problem was already how to wait for a web request. On February 11 the Zig rewrite began.</p>
+          <p>There were two desires here. One was for a Lisp machine: a place to work where the running system is open for inspection and repair. In the Common Lisp tradition, a program in trouble can offer <em>restarts</em>. A person at the debugger might supply a missing value and let the interrupted calculation use it.</p>
+          <p>The other was for a computer you could take with you. WebAssembly could bring the evaluator to a stranger’s browser. How would you bring along the particular trouble you were in?</p>
+          <figure
+            class="wide early"><img loading="lazy" src="@@EARLY@@" alt="Wisp Notebook showing a paused addition, lexical bindings for price and fee, and a separate error with a restart to provide another value."><figcaption>Wisp Notebook 0.7.6, rebuilt from <a href="https://github.com/mbrock/wisp/tree/1bb4b88f6bce564e5364e6598c11e1907fecd3a1">March 16, 2022</a>, with examples entered today. One calculation is partway through an addition. Another wants a value for a missing variable. Each has its own debugger.</figcaption></figure>
+          <p>The C version could save the heap, the collection of objects that made up the Lisp world. Its README explicitly says it left out the evaluator’s current state. By March, evaluations were themselves Lisp objects. The browser notebook could step through a call, offer a restart and save an image. The March 9 commit for the stepper is titled <a href="https://github.com/mbrock/wisp/commit/35d322b3dc5ae74f83cf84ae3fe1f9304543fe12">“OMG the stepping debugger is so cool now”</a>.</p>
+          <p>On March 17, a <a href="https://github.com/mbrock/wisp/blob/1661885af2427cb5cbdd2b68736c916c5df2c5c8/etc/platform.org">note about Wisp Town</a> proposed attaching to a running service, changing its code and moving processes between machines. The next day brought an experimental log of heap changes. By late April the log had been removed. Then the project went quiet. Most of the scattered commits in 2024 and 2025 concern getting Wisp to build again.</p>
+        </section>
+        <section id="machine">
+          <h2>Where does the rest of an addition live?</h2>
+          <p>Open the <a href="https://mbrock.github.io/wisp/?transcript">present-day transcript</a>. One calculation has produced 41. Another has asked a question:</p>
+          <pre><code>(+ 1 <mark>(accept 'integer
+             "Which number should I increment?")</mark>)</code></pre>
+          <p>Click the 41. The second calculation returns 42. Try <b>Fork image</b> before answering and you can give the two copies different numbers. While one waits, you can work on something else in the same transcript.</p>
+          <p>What has to survive the wait? The addition has picked its function and evaluated its first argument. It still owes you the addition itself, and whatever its caller will do with the sum. That outstanding work is a <strong>continuation</strong>. You can picture this little piece of it as <code>(+ 1 □)</code>.</p>
+          <p>In a simple interpreter written with recursive calls, much of that knowledge lives on the interpreter’s own stack. Wisp’s original evaluator took small, explicit steps, a design known as a CEK machine. It named its three registers <code>term</code>, <code>scopes</code> and <code>plan</code>: what am I evaluating, what do the names mean here, and what will I do with the answer? The modern machine has more registers, but you can still ask it those questions.</p>
+          <p>Wisp can put a boundary around a piece of that work. An <em>effect</em> such as asking for approval sends a request to a handler at the boundary. The handler gets the request and a way to resume the caller. A test can answer immediately. A browser can put up a button. A host can save the suspended tasks and exit. In each case, the next line of the artist’s program is the same.</p>
+          <p>The representation helps. A Wisp reference fits in 32 bits. Roughly, it says “pair number 813” or “continuation frame number 27.” Five bits select a table, 26 select an entry, and one tells the copying garbage collector which side of a collection the reference belongs to. A table can land at a different address when the browser loads it. The objects still refer to one another correctly.</p>
+          <p>A saved image is called a <strong>tape</strong>. It preserves relationships as well as values. If two closures share one mutable variable, they still share it after a restore. Calling the same continuation twice inside one image can therefore change the same object twice. To get an independent experiment, load the tape twice. That’s why the ink buttons do a little more work than they first appear to.</p>
+        </section>
+        <section id="live">
+          <h2>The debugger grew into a user interface</h2>
+          <p>In July 2026 Wisp picked up deep effect handlers, asynchronous operations expressed through them, and an interactive condition debugger. By October it could capture a segment of a computation, share its frames and copy a frozen frame only when execution needed to change it.</p>
+          <p>One of the most interesting descendants of the old notebook is the humble clickable 41. The idea comes into focus with a less printable object:</p>
+          <pre><code>(let ((x (vector 41)))
+  (present x 'receipt)
+  (eq? x (accept 'receipt "Which receipt?")))</code></pre>
+          <p>Select the presented receipt and the result is true. The waiting code got back the very vector it showed you. A newly constructed vector with the same contents wouldn’t do. This is the idea of a <em>presentation</em> from the Common Lisp Interface Manager: output can later serve as input, with its identity intact.</p>
+          <p>It also suggests an answer to an old irritation with programming for the web. If a program needs to ask two questions, sometimes the most faithful description of the interface is a function that asks one, thinks, then asks the other. The state has to live somewhere. Here it can live in the local variables of the function that cares about the answers.</p>
+          <p>December’s <a href="@@ROOT@@/ENGINES.md">engines</a> gave such functions company. A driver can advance a computation for a bounded turn, see why it stopped and answer a wait with a matching ticket. Lisp builds mailboxes, serial actors and groups of tasks on top of that operation. In the transcript, a second error raised while you’re answering the first can have its own debugger. Fix the inner error and the outer conversation continues.</p>
+        </section>
+        <section id="speed">
+          <h2>What did it cost to be stoppable?</h2>
+          <p>Consider a much less romantic job: adding up insertions and deletions across 1,000 changed files. An instrumented run of the source evaluator allocated <strong>24,202 continuation frames</strong>. How often did the application actually capture a continuation?</p>
+          <p>Zero.</p>
+          <p>The first performance investigation had been about the shape of memory. Wisp ordinarily keeps all the heads of pairs together, and all the tails together. Storing each head beside its tail and doing the equivalent for every other type cut evaluation time by 12% on one Intel Xeon. Cheaper column access erased about half that advantage. On Apple ARM the two custom layouts tied. Columns were excellent for some questions an inspector asks, such as finding every frame that refers to one function.</p>
+          <p>But how fast should you make a record you could avoid writing altogether? The C++ port in <a href="https://github.com/mbrock/nxtui/blob/b93a237/rfc/new/rfc-0022-wisp-control-stack-cache.md">NXT UI</a> had explored keeping young frames private. Zig Wisp took that idea further. Its optional bytecode compiler turns a function into instructions that work on slots in a small register machine. It also produces directions for reconstructing what the source evaluator would have been doing at the points where control can leave that machine.</p>
+          <p>The difficult case is a call interrupted halfway through its arguments. In <a href="@@ROOT@@/core/step.zig#L1609-L1626">one test</a>, the first argument increments a counter. The second suspends. Someone redefines the function. What should happen on return?</p>
+          <p>The interrupted call already chose the old function. It must keep it, keep the first value, and still be able to see an edit to the unevaluated third argument. Starting over would increment the counter twice. Freezing everything would hide the edit. A separate test throws away the compiled code, collects garbage, saves a tape, loads it into another heap and resumes twice in the source evaluator.</p>
+          <p><strong>The code can be disposable because the work isn’t.</strong> Wisp keeps compiled plans between calls when it can and invalidates them on relevant edits. In a trace of 3,000 web requests, that turned 162,006 compilations into 748. A restored tape starts cold.</p>
+          <p>The garbage collector still ran on a clock of estimated interpreter steps, long after the compiler had stopped making most of the garbage. Triggering it by how much memory the program actually allocated took a batch of 16 Git summaries from twelve collections to zero. A 1 MiB nursery, which lets Wisp clean up young objects without repeatedly copying the old ones, made no further difference there. It mattered when a router shared its heap with a long-lived list: 8,400 matches fell from 563 to 239 milliseconds.</p>
+          <figure>
+            <table>
+              <caption>Median microseconds per additional job · lower is faster</caption>
+              <thead>
+                <tr>
+                  <th>Runtime</th>
+                  <th>1,000 Git<br>changes</th>
+                  <th>64-item<br>pipeline</th>
+                  <th>128 string<br>fields</th>
+                  <th>Late route<br>match</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th>Wisp source</th>
+                  <td>2,711</td>
+                  <td>330</td>
+                  <td>398</td>
+                  <td>76.4</td>
+                </tr>
+                <tr class="focus">
+                  <th>Wisp bytecode</th>
+                  <td>87.7</td>
+                  <td>28.9</td>
+                  <td>48.5</td>
+                  <td>5.86</td>
+                </tr>
+                <tr>
+                  <th>QuickJS</th>
+                  <td>84.2</td>
+                  <td>16.0</td>
+                  <td>7.47</td>
+                  <td>1.05</td>
+                </tr>
+                <tr>
+                  <th>Lua</th>
+                  <td>27.0</td>
+                  <td>7.12</td>
+                  <td>18.3</td>
+                  <td>0.595</td>
+                </tr>
+                <tr>
+                  <th>V8 in Deno</th>
+                  <td>2.76</td>
+                  <td>1.02</td>
+                  <td>4.69</td>
+                  <td>0.061</td>
+                </tr>
+              </tbody>
+            </table>
+            <figcaption>Four of seven repeated jobs in the <a href="@@ROOT@@/benchmarks/cross-language/embedded/README.md">December comparison</a>. Both Wisp rows are optimized native builds. The Git data was already parsed. The route test searches eight patterns without a socket. These are measurements of particular builds, not predictions for your machine.</figcaption>
+          </figure>
+          <p>The Git example got about 31 times faster and landed within 4.1% of QuickJS. That was Wisp’s best showing. On the other six jobs QuickJS beat Wisp in every measured block. Lua beat Wisp on all seven medians. V8 beat everybody.</p>
+          <p>Change the question to “How long until I have one answer in a terminal?” and the order changes. Including startup, parsing, printing and exit, the same Git script took 1.51 ms in Lua, 2.60 in bytecode Wisp, 2.63 in QuickJS and 17.93 in Deno. A small machine can be useful even when it loses a long race.</p>
+        </section>
+        <section id="server">
+          <h2>A fast server also has to stop</h2>
+          <p>The same Zig code runs as a native executable or as WebAssembly. In a separate comparison of nine bytecode workloads, native Wisp ran 1.52 to 1.82 times as fast as Wisp in Deno. Both hosts run the same Lisp router. A real file request also pays for the host, the file read, the socket and any trips across the JavaScript boundary.</p>
+          <p>One round of router work made the typical WebAssembly request faster while the 99th percentile got worse. Looking into those delays turned up, among other things, 60,082 chunks of undelivered console output after 30,000 requests. The router printed two debug messages on every request. The output code checked only the first byte for a newline.</p>
+          <p>In a separate experiment, fixes to callbacks, string storage and logging together cut 99th-percentile latency by 26% and 33% in two runs. The callback fix helped the slow requests most. Removing those two invisible print statements did more for the median.</p>
+          <p>The most telling server experiment put a cheap ping next to a handler doing three million iterations. The native host already used nonblocking sockets. It could keep 1,024 connections open on six threads. It still had one owner executing Lisp, and that owner was busy.</p>
+          <p>With another request ready, the evaluator now allows 2,048 more safe points, then puts the current computation at the back of the queue. The bytecode machine reconstructs an ordinary Wisp run, just as it would when leaving compiled code for inspection.</p>
+          <p>Median ping latency fell from <strong>83.41 ms to 0.237 ms</strong>. The loop itself got a little slower when run alone, from 83.32 to 86.62 ms. The server had learned when to put the work down. A long native operation can still hold everyone up, and shared Lisp variables can change between turns.</p>
+        </section>
+        <section id="world">
+          <h2>The one thing you can’t save is the world</h2>
+          <p>Imagine that the press has issued print number 42. Before it can tell the artist, somebody kills the worker. Open the last tape. The artist is still asking for a print. Should you print another?</p>
+          <p>There is no way to tell by looking harder at the tape. It would contain exactly the same question if the press had never received the order.</p>
+          <p><a href="@@ROOT@@/web/press/README.md">Wisp Press</a> makes this a repeatable experiment. A SQLite-backed press files a numbered SVG, then the host kills the native worker before Lisp sees the number. A replacement worker presents the same job key. The press looks up the number it already issued. Only the press can make that promise. With a printer that keeps no records, someone might have to go and count the sheets.</p>
+          <p>This is where the old Town idea came back in a different form. The 2022 experiment logged changes to the heap. Today’s <a href="@@ROOT@@/web/town/README.md">Wisp Town</a> saves a whole tape per turn and records incoming events, intended operations and receipts. One person can choose a landscape, another can choose an ink, and the server can restart between the two answers. Neither person has to go first.</p>
+          <p>There are two quite different ways to remember an afternoon at the print shop. You could save a transcript of every exchange, start the program again and feed it the old answers until you reached the present. Or you could save the shop at closing time. Town does the latter. The journal tells the host what it owes the outside world. The tape tells Lisp where to pick up in the morning.</p>
+          <p>In <a href="@@ROOT@@/web/agent/README.md">Fieldwork</a>, a research agent can leave a parent waiting for a child scout, or pause at a question for a human. A new native process can deliver the answer. If a model provider might already have billed for a call and no usable reply came back, the agent stops for an explicit decision. Restoring the agent and repeating the purchase are different operations.</p>
+        </section>
+        <section id="return">
+          <h2>Now give the artist a number</h2>
+          <p>The copy you last chose at the top of this essay is still waiting inside the second <code>perform!</code>. Play the part of the press. Supply a fictitious receipt and watch the registrar finish. Nothing gets sent or printed.</p>
+          <div
+            class="finish"><img id="mini" alt="" hidden width="848" height="820"><div><p id="ticket" aria-live="polite">Opening the local copy…</p><form id="receipt"><label for="number">Receipt number, 1 to 99,999</label><div class="line"><input type="number" inputmode="numeric" id="number" min="1" max="99999" value="42" required disabled><button type="submit" class="primary" id="finish" disabled>Return receipt</button></div></form><small id="back" hidden><a href="#beginning">Try another ink from the same tape</a></small></div></div>
+          <p>There’s a small trick to this article. Here is the file your browser opened to recover those two tasks.</p>
+          <figure
+            class="side"><a id="save" download="Silver-Valley.jpg" href="@@JPEG@@"><img id="cassette" src="@@JPEG@@" width="640" height="640" alt="Silver Valley, a coarse sunset whose pixels encode the suspended Wisp Press"></a><figcaption><strong>The print shop, before your choice</strong>640 × 640 pixels, JPEG quality 1. The entire checkpoint is in the noise. Save the <a download="Silver-Valley.jpg" href="@@JPEG@@">original 45,314-byte JPEG</a> and open it in the <a href="https://mbrock.github.io/wisp/cassette/">cassette player</a> for a pocket-sized rendering. Select Photo library, then Play in sandbox.<span id="size">Silver Valley · 3379</span></figcaption></figure>
+          <p>The evaluator is bundled with the essay. The program and its unfinished business came out of the picture. The cassette encoder compresses the heap, adds error correction and chooses which waves will survive in each eight-by-eight block of JPEG brightness. The colors are free to make a sunset. Resize it by a pixel and you may lose the program.</p>
+          <p>Why a picture? On a phone, you probably know how to keep a photo, find it next month and send it to a friend. Where would you put a Lisp heap?</p>
+          <p>A movie works too. In <a href="@@ROOT@@/benchmarks/tapes/README.md#night-orchard">Night Orchard</a>, a seven-second animation carries a sleeping print shop. The first half contains the data. The second contains enough overlapping clues, made with a code called RaptorQ, to reconstruct it. In one test the reader watched only the second half, after a video conversion to 320 × 240. The shop woke up and accepted receipt 42.</p>
+          <p>This peculiar storage medium makes one aspect of Wisp unusually easy to see. A million very similar sleeping engines compressed into a 179,081-byte JPEG. That’s largely a result about repetition. The more interesting number here is two. The artist and registrar have different jobs and are waiting for different things. They agree about which mailbox they share, even after a trip through a photograph.</p>
+          <p>Wisp is still experimental. The bytecode evaluator is opt-in. Old tapes have no automatic upgrade path. The cassette player confines a guest to a small, import-free WebAssembly machine; the native development tools and Town assume trusted programs. And a shared room is still a long way from the public, live programming environment imagined in 2022.</p>
+          <p
+            class="end">But you can already do something rather nice. You can ask someone a question, send them the part of the computer that’s waiting for the answer, and let them take it from there.</p>
+        </section>
+      </article>
+      <footer id="notes">
+        <details>
+          <summary>How to check the history and the numbers</summary>
+          <ul>
+            <li><a href="https://github.com/mbrock/wisp/commit/0d9f191">IF</a>, <a href="https://github.com/mbrock/wisp/commit/09fba8b">the first plan for AWAIT</a>, <a href="https://github.com/mbrock/wisp/commit/65c5ef7">evaluations as Lisp objects</a>, <a href="https://github.com/mbrock/wisp/commit/80b6f56">notebook save and load</a>, and the heap log’s <a href="https://github.com/mbrock/wisp/commit/edbe811">introduction</a> and <a href="https://github.com/mbrock/wisp/commit/a155168">removal</a>. Dates refer to this repository’s history.</li>
+            <li><a href="@@ROOT@@/benchmarks/heap/README.md">Heap layout</a>, <a href="@@ROOT@@/BYTECODE.md">bytecode and exit tests</a>, <a href="@@ROOT@@/benchmarks/gc/README.md">collection experiments</a>. The nursery comparison held 131,072 unrelated pairs live and used filtered full collection as its control. Individual experiments used different builds; their speedups do not multiply.</li>
+            <li><a href="@@ROOT@@/benchmarks/cross-language/embedded/engines.jsonl">Raw script timings</a> and <a href="@@ROOT@@/benchmarks/cross-language/embedded/REPRODUCE.md">reproduction instructions</a>. Linux x86-64 Xeon, Zig 0.16.0 ReleaseFast with LLVM, Lua 5.5.1, QuickJS 2026-06-04 and Deno 2.9.6. Twelve shuffled blocks. Subtract one fresh single-job process from a batch process and divide by the additional jobs, then take the median. The pipeline maps, mirrors, filters and counts. Strings are joined then split. Wisp uses lists and effects where Lua and JS can use arrays and ordinary returns. This compares implementations of the jobs, not identical machine operations.</li>
+            <li><a href="@@ROOT@@/benchmarks/cross-language/embedded/hosts.jsonl">Native and Wasm</a>: ten shuffled blocks of warm, checked batches without parsing or I/O. Separate <a href="@@ROOT@@/HOST.md">native socket and fairness measurements</a> used Zig 0.17.1. The ping ran on its own warm connection after the busy handler signalled it had started. Medians over 21 blocks. The 1,024 connections were keep-alive sockets, not simultaneous evaluations.</li>
+            <li><a href="@@ROOT@@/benchmarks/tapes/README.md">Cassette capacities and limits</a>. The million-engine test used native Wisp, beyond the player’s 32 MiB tape limit. The JPEG experiment used local encoders. Social networks may resize or re-encode a file.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>How the live example works, source and licenses</summary>
+          <p>Native <code>wisp drive</code> evaluated the <a href="@@ROOT@@/web/press/press.wisp">press program</a> with <code>(start-press 3379)</code> and a small <code>cassette-main</code> for the pocket player. The resulting tape was packed with <code>--q1</code>. This page reads the JPEG’s original pixels, verifies the decoded tape against its known SHA-256, and creates a fresh <a href="@@ROOT@@/core/sandbox.zig">Wisp Wasm instance</a> for each ink. The three proofs use the <a href="@@ROOT@@/web/press/print.mjs">same renderer as the studio</a>. The page accepts no user code or external tapes. If WebAssembly is unavailable it shows a static proof from the native run.</p>
+          <p>Source: <a href="https://github.com/mbrock/wisp/tree/master/web/essay">the interactive essay</a> and <a href="https://github.com/mbrock/wisp/tree/132929b3464ad50479df28f2c445461d56fb8b15">Wisp at 132929b</a>, AGPL-3.0. This is an independent copy of the print shop. The full studio’s database, receipt log and crash test are not part of this page.</p>
+          <details>
+            <summary>Pocket player entry point</summary>
+            <pre>@@LISP@@</pre>
+          </details>
+          <details>
+            <summary>Software notices</summary>
+            <pre>@@LICENSE@@</pre>
+          </details>
+        </details>
+        <p>December 2026 · <a href="https://github.com/mbrock/wisp">Wisp on GitHub</a> · <a href="https://mbrock.github.io/wisp/?transcript">Try the transcript</a> · <a href="#beginning">Back to the print</a></p>
+      </footer>
+    </main>
+    <!-- deno-fmt-ignore -->
+    <script>
+for (const a of document.querySelectorAll('a[href^="https:"]')) {a.target='_blank'; a.rel='noopener noreferrer'}
+function locate(){const link = document.querySelectorAll('nav a');for (const a of link) {if(a.hash===(location.hash || '#beginning')) a.setAttribute('aria-current','location');else a.removeAttribute('aria-current');}}
+addEventListener('hashchange',locate);locate();
+try { @@SCRIPT@@ } catch (e) {document.getElementById('readout').textContent='Static native proof. Download and open in a browser with WebAssembly to make a live copy.';document.getElementById('ticket').textContent='The live example needs WebAssembly.';}
+</script>
+  </body>
+</html>

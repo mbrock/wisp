@@ -14,7 +14,11 @@
 
 *Wisp* is a Lisp system for [[https://webassembly.org][WebAssembly]] and native execution.
 
-It aims to offer an unusually pleasant developer experience
+[[https://mbrock.github.io/wisp/essay/][How long can a function call last?]] tells the story of Wisp from the
+first interpreter to the bytecode machine. Choose an ink to resume a
+Lisp print shop that started on Linux and arrived in a JPEG.
+
+Wisp aims to offer an unusually pleasant developer experience
 both while hacking and in production, though it's still /very
 immature/ and far from ready for any serious use.
 
