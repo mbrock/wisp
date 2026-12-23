@@ -1,10 +1,12 @@
 ;;; An engine has one driver. Its run, waits and results are ordinary heap
 ;;; values. A ticket names one wait, never the engine or its continuation.
 
-(defun engine-state (engine) (vector-get engine 0))
-(defun engine-value (engine) (vector-get engine 1))
-(defun engine-run (engine) (vector-get engine 2))
-(defun engine-ticket (engine) (vector-get engine 3))
+(deflayout engine-data state value run ticket resume raise)
+
+(defun engine-state (engine) (engine-data-state engine))
+(defun engine-value (engine) (engine-data-value engine))
+(defun engine-run (engine) (engine-data-run engine))
+(defun engine-ticket (engine) (engine-data-ticket engine))
 
 (defun %engine-wait (request resume raise)
   (vector :blocked request resume raise))
@@ -16,18 +18,18 @@
     #'%engine-wait))
 
 (defun make-engine (thunk)
-  (vector :paused nil (run '(%engine-entry thunk)) nil nil nil))
+  (make-engine-data :paused nil (run '(%engine-entry thunk)) nil nil nil))
 
 (defun engine-await (request)
   (send! :engine request))
 
 (defun %engine-stop! (engine state value)
-  (vector-set! engine 1 value)
-  (vector-set! engine 2 nil)
-  (vector-set! engine 3 nil)
-  (vector-set! engine 4 nil)
-  (vector-set! engine 5 nil)
-  (vector-set! engine 0 state))
+  (setf (engine-data-value engine) value)
+  (setf (engine-data-run engine) nil)
+  (setf (engine-data-ticket engine) nil)
+  (setf (engine-data-resume engine) nil)
+  (setf (engine-data-raise engine) nil)
+  (setf (engine-data-state engine) state))
 
 (defun advance! (engine budget)
   (if (not (eq? (engine-state engine) :paused)) (engine-state engine)
@@ -39,9 +41,9 @@
           (let* ((packet (run-val run)) (state (vector-get packet 0)))
             (%engine-stop! engine state (vector-get packet 1))
             (when (eq? state :blocked)
-              (vector-set! engine 3 (cons nil nil))
-              (vector-set! engine 4 (vector-get packet 2))
-              (vector-set! engine 5 (vector-get packet 3)))
+              (setf (engine-data-ticket engine) (cons nil nil))
+              (setf (engine-data-resume engine) (vector-get packet 2))
+              (setf (engine-data-raise engine) (vector-get packet 3)))
             state))))))
 
 ;; Keep the old engine and ticket out of the new run's environment.
@@ -49,9 +51,9 @@
 
 (defun answer! (engine ticket value &optional failed)
   (when (and ticket (eq? ticket (engine-ticket engine)))
-    (let ((run (%delivery (vector-get engine (if failed 5 4)) value)))
+    (let ((run (%delivery (if failed (engine-data-raise engine) (engine-data-resume engine)) value)))
       (%engine-stop! engine :paused nil)
-      (vector-set! engine 2 run)
+      (setf (engine-data-run engine) run)
       t)))
 
 (defun cancel-engine! (engine)
@@ -61,18 +63,21 @@
 
 ;; Only the driver may claim work. A claim names the original ticket,
 ;; even if the same task later asks for the very same operation.
-(defun perform! (request) (engine-await (vector :operation request nil)))
+(deflayout operation tag payload claimed)
+(deflayout claim task ticket request)
+
+(defun perform! (request) (engine-await (make-operation :operation request nil)))
 
 (defun %operation? (op)
-  (and (vector? op) (eq? 3 (vector-length op)) (eq? :operation (vector-get op 0))))
+  (and (vector? op) (eq? 3 (vector-length op)) (eq? :operation (operation-tag op))))
 
 (defun claim-operation! (task)
   (let ((op (engine-value task)))
-    (when (and (eq? :blocked (engine-state task)) (%operation? op) (not (vector-get op 2)))
-      (vector-set! op 2 t)
-      (vector task (engine-ticket task) (vector-get op 1)))))
+    (when (and (eq? :blocked (engine-state task)) (%operation? op) (not (operation-claimed op)))
+      (setf (operation-claimed op) t)
+      (make-claim task (engine-ticket task) (operation-payload op)))))
 
-(defun operation-request (claim) (vector-get claim 2))
+(defun operation-request (claim) (claim-request claim))
 
 (defun complete-operation! (claim value &optional failed)
-  (answer! (vector-get claim 0) (vector-get claim 1) value failed))
+  (answer! (claim-task claim) (claim-ticket claim) value failed))

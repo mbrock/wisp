@@ -526,6 +526,10 @@ pub const Heap = struct {
 
     pub fn cookBase(heap: *Heap) !void {
         _ = try heap.load(@embedFile("./lisp/base.wisp"));
+        _ = try heap.load(@embedFile("./lisp/sequence.wisp"));
+        _ = try heap.load(@embedFile("./lisp/places.wisp"));
+        _ = try heap.load(@embedFile("./lisp/control.wisp"));
+        _ = try heap.load(@embedFile("./lisp/text.wisp"));
         _ = try heap.load(@embedFile("./lisp/engine.wisp"));
         _ = try heap.load(@embedFile("./lisp/deck.wisp"));
         _ = try heap.load(@embedFile("./lisp/game.wisp"));
@@ -537,6 +541,8 @@ pub const Heap = struct {
     }
 
     pub fn cookTest(heap: *Heap) !void {
+        _ = try heap.load(@embedFile("./lisp/sequence-test.wisp"));
+        _ = try heap.load(@embedFile("./lisp/places-test.wisp"));
         _ = try heap.load(@embedFile("./lisp/test.wisp"));
     }
 

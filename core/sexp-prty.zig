@@ -453,9 +453,20 @@ pub fn prettyPrint(heap: *Wisp.Heap, exp: u32, max: u32) ![]const u8 {
         exp,
         0,
     );
-    const str = (try render(gpa, doc)).?;
+    // An unbreakable atom can eliminate every layout of its containing form.
+    const str = (try render(gpa, doc)) orelse return Sexp.printAlloc(heap.orb, heap, exp);
 
     return heap.orb.dupe(u8, str);
+}
+
+test "an overwide item still prints its enclosing list" {
+    var heap = try Heap.init(std.testing.allocator, std.testing.io, .e0);
+    defer heap.deinit();
+    const name: [100]u8 = @splat('X');
+    const item = try heap.intern(&name, heap.base);
+    const actual = try prettyPrint(&heap, try heap.cons(item, Wisp.nil), 62);
+    defer heap.orb.free(actual);
+    try std.testing.expectEqualStrings("(" ++ &name ++ ")", actual);
 }
 
 test "box hcat" {

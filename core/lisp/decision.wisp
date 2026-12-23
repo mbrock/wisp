@@ -13,7 +13,7 @@
     (for-each options (fn (item)
       (let ((key (vector-get item 0)))
         (when (includes? keys key) (error 'duplicate-option key))
-        (set! keys (cons key keys)))))
+        (push! key keys))))
     (let* ((menu (map (fn (item) (vector (vector-get item 0) (vector-get item 1))) options))
            (key (send! :decision (list question (reverse keys) scope menu form)))
            (hit (find options (fn (item) (eq? (vector-get item 0) key)))))
@@ -45,19 +45,19 @@
   (or (decision-menu request)
       (let ((key 0))
         (map (fn (value)
-               (set! key (+ key 1))
-               (vector key (if (string? value) value (print-to-string value))))
+               (inc! key)
+               (vector key (if (string? value) value (describe-value value))))
              (second request)))))
 
 (defun decision-pick (request key)
   (if (decision-menu request) key
-    (vector-get (vector-from-list (second request)) (- key 1))))
+    (decision-at request (- key 1))))
 
 (defun decision-labels (request)
   (map (fn (p) (vector-get p 1)) (decision-presentations request)))
 
 (defun decision-at (request index)
-  (vector-get (vector-from-list (second request)) index))
+  (nth index (second request)))
 
 ;; A cassette receives just the text and returns a one-based button number.
 (defun %buttons (request resume raise)

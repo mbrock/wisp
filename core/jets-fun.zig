@@ -88,6 +88,7 @@ pub fn @"*"(step: *Step, xs: []u32) anyerror!void {
 }
 
 pub fn @"/"(step: *Step, xs: []u32) anyerror!void {
+    if (xs.len == 0) return step.fail(&.{ step.heap.kwd.@"PROGRAM-ERROR", step.heap.kwd.@"INVALID-ARGUMENT-COUNT" });
     if (xs.len == 1) {
         var xs2 = [_]u32{ 1, xs[0] };
         return @"/"(step, &xs2);
@@ -119,6 +120,10 @@ pub fn MOD(step: *Step, x: u32, y: u32) anyerror!void {
 
 pub fn @"-"(step: *Step, a: u32, xs: []u32) anyerror!void {
     var result: i31 = try wordint(a);
+    if (xs.len == 0) {
+        if (result == std.math.minInt(i31)) return step.fail(&.{step.heap.kwd.@"FIXNUM-OVERFLOW"});
+        result = -result;
+    }
     for (xs) |x| {
         const tuple = @subWithOverflow(result, try wordint(x));
         result = tuple[0];
@@ -135,31 +140,13 @@ pub fn CONS(step: *Step, car: u32, cdr: u32) anyerror!void {
 }
 
 pub fn HEAD(step: *Step, x: u32) anyerror!void {
-    if (x == nil) {
-        step.give(.val, nil);
-    } else if (step.heap.get(.duo, .car, x)) |car| {
-        step.give(.val, car);
-    } else |_| {
-        try step.fail(&[_]u32{
-            step.heap.kwd.@"TYPE-MISMATCH",
-            step.heap.kwd.CONS,
-            x,
-        });
-    }
+    if (x != nil and tagOf(x) != .duo) return step.failTypeMismatch(x, step.heap.kwd.CONS);
+    step.give(.val, if (x == nil) nil else try step.heap.get(.duo, .car, x));
 }
 
 pub fn TAIL(step: *Step, x: u32) anyerror!void {
-    if (x == nil) {
-        step.give(.val, nil);
-    } else if (step.heap.get(.duo, .cdr, x)) |cdr| {
-        step.give(.val, cdr);
-    } else |_| {
-        try step.fail(&[_]u32{
-            step.heap.kwd.@"TYPE-MISMATCH",
-            step.heap.kwd.CONS,
-            x,
-        });
-    }
+    if (x != nil and tagOf(x) != .duo) return step.failTypeMismatch(x, step.heap.kwd.CONS);
+    step.give(.val, if (x == nil) nil else try step.heap.get(.duo, .cdr, x));
 }
 
 pub fn @"SYMBOL-FUNCTION"(step: *Step, sym: u32) anyerror!void {
@@ -403,41 +390,21 @@ pub fn @"SET-CODE!"(step: *Step, fun: u32, exp: u32) anyerror!void {
     step.give(.val, fun);
 }
 
-pub fn @"VECTOR-GET"(step: *Step, vec: u32, idx: u32) anyerror!void {
-    switch (tagOf(vec)) {
-        .v32 => {
-            const xs = try step.heap.v32view(vec);
-            if (tagOf(idx) == .int and idx < xs.len) {
-                step.give(.val, xs[idx]);
-            } else {
-                try step.failTypeMismatch(
-                    idx,
-                    step.heap.kwd.INTEGER,
-                );
-            }
-        },
+fn checkIndex(step: *Step, vec: u32, idx: u32) !void {
+    if (tagOf(vec) != .v32) return step.failTypeMismatch(vec, step.heap.kwd.VECTOR);
+    if (tagOf(idx) != .int) return step.failTypeMismatch(idx, step.heap.kwd.INTEGER);
+    if (idx >= try step.heap.get(.v32, .len, vec)) return step.fail(&.{ step.heap.kwd.@"BOUNDS-ERROR", vec, idx });
+}
 
-        else => try step.failTypeMismatch(
-            vec,
-            step.heap.kwd.VECTOR,
-        ),
-    }
+pub fn @"VECTOR-GET"(step: *Step, vec: u32, idx: u32) anyerror!void {
+    try checkIndex(step, vec, idx);
+    step.give(.val, (try step.heap.v32view(vec))[idx]);
 }
 
 pub fn @"VECTOR-SET!"(step: *Step, vec: u32, idx: u32, val: u32) anyerror!void {
-    switch (tagOf(vec)) {
-        .v32 => {
-            const xs = try step.heap.v32slice(vec);
-            if (tagOf(idx) == .int and idx < xs.len) {
-                xs[idx] = val;
-                step.give(.val, val);
-            } else {
-                try step.failTypeMismatch(idx, step.heap.kwd.INTEGER);
-            }
-        },
-
-        else => try step.failTypeMismatch(vec, step.heap.kwd.VECTOR),
-    }
+    try checkIndex(step, vec, idx);
+    (try step.heap.v32slice(vec))[idx] = val;
+    step.give(.val, val);
 }
 
 pub fn @"GENKEY!"(step: *Step) anyerror!void {
@@ -808,11 +775,13 @@ pub fn VECTOR(step: *Step, xs: []u32) anyerror!void {
 }
 
 pub fn @"SET-HEAD!"(step: *Step, duo: u32, val: u32) anyerror!void {
+    if (tagOf(duo) != .duo) return step.failTypeMismatch(duo, step.heap.kwd.CONS);
     try step.heap.set(.duo, .car, duo, val);
     step.give(.val, duo);
 }
 
 pub fn @"SET-TAIL!"(step: *Step, duo: u32, val: u32) anyerror!void {
+    if (tagOf(duo) != .duo) return step.failTypeMismatch(duo, step.heap.kwd.CONS);
     try step.heap.set(.duo, .cdr, duo, val);
     step.give(.val, duo);
 }
@@ -991,8 +960,28 @@ pub fn @"VECTOR-FROM-LIST"(step: *Step, list: u32) anyerror!void {
 }
 
 pub fn INTERN(step: *Step, v08: u32, pkg: u32) anyerror!void {
+    if (tagOf(v08) != .v08) return step.failTypeMismatch(v08, step.heap.kwd.STRING);
+    if (tagOf(pkg) != .pkg) return step.failTypeMismatch(pkg, step.heap.kwd.PACKAGE);
+    // Creating a new symbol copies its name into this same byte pool.
+    // Reserve that space before borrowing the input string.
+    const length = try step.heap.get(.v08, .len, v08);
+    try step.heap.v08.ensureUnusedCapacity(step.heap.orb, length);
     const str = try step.heap.v08slice(v08);
     step.give(.val, try step.heap.intern(str, pkg));
+}
+
+test "interning a generated name at the end of the string pool" {
+    var heap = try Heap.init(std.testing.allocator, std.testing.io, .e0);
+    defer heap.deinit();
+    var run = Step.initRun(nil);
+    var step = Step{ .heap = &heap, .run = &run, .tmp = heap.orb };
+    const name = "ENGINE-DATA-RESUME";
+    const input = try heap.newv08(name);
+    const padding = try heap.allocv08(heap.v08.capacity - heap.v08.items.len);
+    @memset(padding.bytes, 0);
+    try INTERN(&step, input, heap.base);
+    try std.testing.expectEqualStrings(name, try heap.symstrslice(run.val));
+    try std.testing.expectEqual(run.val, try heap.intern(name, heap.base));
 }
 
 pub fn @"%DEFPACKAGE"(step: *Step, pkgstr: u32) anyerror!void {
@@ -1025,4 +1014,29 @@ pub fn @"ADVANCE-RUN!"(step: *Step, ptr: u32, budget: u32) anyerror!void {
         .failed => "FAILED",
     };
     step.give(.val, try step.heap.intern(name, step.heap.keywordPackage));
+}
+
+// Jet indices are stored on tapes. Append new primitives after ADVANCE-RUN!.
+pub fn GENSYM(step: *Step) anyerror!void {
+    step.give(.val, try step.heap.newSymbol("G", nil));
+}
+
+pub fn @"DESCRIBE-VALUE"(step: *Step, x: u32) anyerror!void {
+    const bytes = try @import("./sexp-dump.zig").describe(step.tmp, step.heap, x);
+    defer step.tmp.free(bytes);
+    step.give(.val, try step.heap.newv08(bytes));
+}
+
+// Keep offsets compatible with STRING-SLICE and STRING-SEARCH. Byte strings
+// can also contain binary data, so validate each scalar before advancing.
+pub fn @"UTF8-NEXT"(step: *Step, string: u32, offset: u32) anyerror!void {
+    if (tagOf(string) != .v08) return step.failTypeMismatch(string, step.heap.kwd.STRING);
+    if (tagOf(offset) != .int) return step.failTypeMismatch(offset, step.heap.kwd.INTEGER);
+    const bytes = try step.heap.v08slice(string);
+    if (offset > bytes.len) return step.fail(&.{ step.heap.kwd.@"BOUNDS-ERROR", string, offset });
+    if (offset == bytes.len) return step.give(.val, nil);
+    const width = try std.unicode.utf8ByteSequenceLength(bytes[offset]);
+    if (width > bytes.len - offset) return error.InvalidUtf8;
+    _ = try std.unicode.utf8Decode(bytes[offset..][0..width]);
+    step.give(.val, offset + width);
 }

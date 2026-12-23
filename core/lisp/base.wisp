@@ -118,10 +118,9 @@
 (defun %cond (clauses)
   (if (nil? clauses) nil
       (let ((x (head clauses)))
-        (list 'if
-              (head x)
-              (head (tail x))
-              (%cond (tail clauses))))))
+        (if (tail x)
+            (list 'if (head x) (prognify (tail x)) (%cond (tail clauses)))
+          (list 'or-2 (head x) (%cond (tail clauses)))))))
 
 (defmacro cond (&rest clauses)
   (%cond clauses))
@@ -130,8 +129,7 @@
   (list 'if x y nil))
 
 (defmacro or-2 (x y)
-  ;; A fresh uninterned temporary, not a permanent key in the package.
-  (let ((value (read-from-string "#:or-value")))
+  (let ((value (gensym)))
     (list 'let (list (list value x)) (list 'if value value y))))
 
 (defun nil? (x)
@@ -386,13 +384,9 @@
             (eq? x y)))))))
 
 (defun equal-lists? (x y)
-  (if (eq? x nil)
-      (eq? y nil)
-      (if (eq? y nil)
-          nil
-          (if (equal? (head x) (head y))
-              (equal-lists? (tail x) (tail y))
-              nil))))
+  (if (and (pair? x) (pair? y))
+      (and (equal? (head x) (head y)) (equal-lists? (tail x) (tail y)))
+    (equal? x y)))
 
 (defun map (f xs)
   (if (nil? xs) nil
@@ -436,7 +430,7 @@
             (%case->cond thing (tail clauses)))))
 
 (defmacro ecase (thing &rest clauses)
-  (let ((thing-variable (fresh-symbol!)))
+  (let ((thing-variable (gensym)))
     `(let ((,thing-variable ,thing))
        (cond
          ,@(%case->cond thing-variable clauses)
@@ -449,7 +443,7 @@
   `(if ,x nil (error ',x)))
 
 (defmacro returning (x &rest body)
-  (let ((x-var (fresh-symbol!)))
+  (let ((x-var (gensym)))
     `(let ((,x-var ,x))
        (do ,@body ,x-var))))
 
@@ -634,12 +628,7 @@
   (%list-from-vector v 0 ()))
 
 (defun vector-each (vector function)
-  (vector-each-loop vector function 0))
-
-(defun vector-each-loop (vector function i)
-  (when (< i (vector-length vector))
-    (call function (vector-get vector i))
-    (vector-each-loop vector function (+ i 1))))
+  (vector-for-each vector function))
 
 (defun %vector-element-bindings (vector names)
   (let ((i 0))
@@ -648,7 +637,7 @@
              (set! i (+ i 1)))) names)))
 
 (defmacro with-vector-elements (vector names &rest body)
-  (let (($vector (fresh-symbol!)))
+  (let (($vector (gensym)))
     `(let ((,$vector ,vector))
        (let ,(%vector-element-bindings $vector names)
          ,(prognify body)))))
@@ -698,7 +687,7 @@
                          (tail clause)))))))
 
 (defun %%defpackage (name clauses)
-  (let ((pkg-sym (fresh-symbol!)))
+  (let ((pkg-sym (gensym)))
     `(let ((,pkg-sym (%defpackage ,(symbol-name name))))
        (do ,@(map (fn (clause)
                     (%defpackage-clause pkg-sym clause))

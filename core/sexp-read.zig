@@ -407,6 +407,15 @@ pub fn Reader(comptime ReaderType: type) type {
             var text = try self.readWhile(isSymbolCharacterOrDigit);
             defer text.deinit(self.allocator);
 
+            // Keep +, -, -foo and +1+ as symbols. Only a full decimal
+            // token can name a signed fixnum.
+            const token = text.items;
+            if (token.len > 1 and (token[0] == '-' or token[0] == '+')) {
+                for (token[1..]) |c| {
+                    if (!std.ascii.isDigit(c)) break;
+                } else return decimal(token);
+            }
+
             const uppercase = try toUpperStr(
                 self.heap.orb,
                 text.items,
@@ -448,17 +457,12 @@ pub fn Reader(comptime ReaderType: type) type {
         fn readNumber(self: *@This()) !u32 {
             var str = try self.readWhile(isAsciiDigit);
             defer str.deinit(self.allocator);
+            return decimal(str.items);
+        }
 
-            var result: i31 = 0;
-            var magnitude = try std.math.powi(i31, 10, @intCast(str.items.len - 1));
-            for (str.items) |c| {
-                result += magnitude * (c - '0');
-                if (magnitude > 1) {
-                    magnitude = @divExact(magnitude, 10);
-                }
-            }
-
-            return @intCast(result);
+        fn decimal(bytes: []const u8) !u32 {
+            const value = std.fmt.parseInt(i31, bytes, 10) catch return Error.ReadError;
+            return @as(u31, @bitCast(value));
         }
 
         fn readVector(self: *@This()) !u32 {
@@ -607,28 +611,20 @@ const StringStreamReader = struct {
     stringStream: u32,
 
     fn peek(this: @This()) !?u21 {
-        const v32 = try this.heap.v32slice(this.stringStream);
+        const v32 = try this.heap.v32view(this.stringStream);
         const i = v32[1];
         const v08 = try this.heap.v08slice(v32[2]);
-
-        if (i < v08.len) {
-            return v08[i];
-        } else {
-            return null;
-        }
+        if (i == v08.len) return null;
+        if (i > v08.len) return Error.ReadError;
+        const n = try std.unicode.utf8ByteSequenceLength(v08[i]);
+        if (n > v08.len - i) return Error.ReadError;
+        return try std.unicode.utf8Decode(v08[i..][0..n]);
     }
 
     fn read(this: @This()) !?u21 {
-        var v32 = try this.heap.v32slice(this.stringStream);
-        const i = v32[1];
-        const v08 = try this.heap.v08slice(v32[2]);
-
-        if (i < v08.len) {
-            v32[1] += 1;
-            return v08[i];
-        } else {
-            return null;
-        }
+        const c = try this.peek() orelse return null;
+        (try this.heap.v32slice(this.stringStream))[1] += try std.unicode.utf8CodepointSequenceLength(c);
+        return c;
     }
 };
 
@@ -745,6 +741,13 @@ test "unfinished forms and unknown dispatches report reader errors" {
         try std.testing.expectError(Error.EOF, readMany(&heap, source));
     }
     try std.testing.expectError(Error.ReadError, readMany(&heap, "#<opaque>"));
+}
+
+test "reject decimal literals outside the signed fixnum range" {
+    var heap = try Heap.init(std.testing.allocator, std.testing.io, .e0);
+    defer heap.deinit();
+    for ([_][]const u8{ "1073741824", "-1073741825", "+9999999999999999999999" }) |source|
+        try std.testing.expectError(Error.ReadError, readMany(&heap, source));
 }
 
 test "read key" {

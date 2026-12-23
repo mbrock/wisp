@@ -1,4 +1,4 @@
-;; -*- fill-column: 64; -*-
+;; -*- mode: wisp; fill-column: 64; -*-
 ;;
 ;; This file is part of Wisp.
 ;;
@@ -17,214 +17,105 @@
 ;; <https://www.gnu.org/licenses/>.
 ;;
 
-;; Needed to run this in Wisp:
-;;
-;;  - rest parameters
-;;  - keyword parameters
-;;
-;;  - DEFSTRUCT
-;;  - LET*
-;;
-;;  - COND
-;;  - DOLIST
-;;
-;;  - ASSOC
-;;  - LENGTH
-;;  - SORT
-;;  - SUBSEQ
-;;
-;;  - <=
-;;  - ATOM
-;;  - LISTP
-;;  - MAKE-STRING
-;;  - MAX
-;;  - PUSH
-;;
+;; A document is a list of possible layouts. Each box records the
+;; number of breaks, final width, maximum width and lines of text.
+(deflayout box len fin max txt)
+(defparameter *pp-width* 62)
 
-(defpackage #:prty (:use #:common-lisp))
-(in-package #:prty)
+(defun pp-indent (n lines)
+  (let ((prefix (string-repeat " " n)))
+    (map (fn (line) (string-append prefix line)) lines)))
 
-(defvar *max-width* 62)
+(defun box-indent (a n)
+  (make-box (box-len a) (+ n (box-fin a)) (+ n (box-max a))
+            (pp-indent n (box-txt a))))
 
-(defun strcat (a b)
-  (concatenate 'string a b))
+(defun box-flush (a)
+  (make-box (+ 1 (box-len a)) 0 (box-max a)
+            (append (box-txt a) '(""))))
 
-(defun indent (n xs)
-  (mapcar (lambda (x)
-            (strcat (make-string n :initial-element #\ ) x)) xs))
-
-(defstruct box
-  len  ;; height of box minus one
-  fin  ;; width of final line
-  max  ;; max width of all lines
-  txt  ;; list of lines
-  )
-
-(defun text-box (s)
-  (make-box :len 0
-            :fin (length s)
-            :max (length s)
-            :txt (list s)))
-
-(defun indent-box (a n)
-  (make-box :len (box-len a)
-            :fin (+ n (box-fin a))
-            :max (+ n (box-max a))
-            :txt (indent n (box-txt a))))
-
-(defun flush-box (a)
-  (make-box :len (+ 1 (box-len a))
-            :fin 0
-            :max (box-max a)
-            :txt (append (box-txt a) '(""))))
-
-;; aaaaa   <> bbbbb
-;; aa         bbbbbbb
-;;
-;; = aaaaa      all but last a
-;;   aabbbbb    last a ++ first b
-;;     bbbbbbb  all but first b, indented
+;; Join the last line of A to the first of B. All following
+;; lines of B start in the same column as its first line.
 (defun box-hcat (a b)
-  (make-box :len (+ (box-len a) (box-len b))
-            :fin (+ (box-fin a) (box-fin b))
-            :max (max (box-max a) (+ (box-max b)
-                                     (box-fin a)))
-            :txt (let* ((as (box-txt a))
-                        (bs (box-txt b))
-                        (last-a (car (last as))))
-                   (append (butlast as)
-                           (cons (strcat last-a (car bs))
-                                 (indent (length last-a)
-                                         (cdr bs)))))))
-
-(defun box-vcat (a b)
-  (box-hcat (flush-box a) b))
+  (let ((as (box-txt a)) (bs (box-txt b)) (n (box-fin a)))
+    (make-box (+ (box-len a) (box-len b))
+              (+ n (box-fin b))
+              (max (box-max a) (+ n (box-max b)))
+              (append (butlast as)
+                      (cons (string-append (head (last as)) (head bs))
+                            (pp-indent n (tail bs)))))))
 
 (defun box<= (a b)
   (and (<= (box-len a) (box-len b))
        (<= (box-max a) (box-max b))
        (<= (box-fin a) (box-fin b))))
 
-(defun box-render (a)
-  (format nil "~{~A~^~%~}" (box-txt a)))
+;; A taller but narrower layout can still win when combined with
+;; another document. Discard it only if beaten on all three counts.
+(defun pp-pareto (boxes)
+  (let ((best nil))
+    (dolist (x boxes)
+      (unless (some? (fn (y) (box<= y x)) best)
+        (set! best (cons x (remove-if (fn (y) (box<= x y)) best)))))
+    best))
 
-(defun pareto-loop (acc list)
-  (if (null list) acc
-      (let* ((x (car list))
-             (xs (cdr list))
-             (better-than-x (lambda (y)
-                              (box<= y x)))
-             (worse-than-x (lambda (y)
-                             (box<= x y))))
-        (if (some better-than-x acc)
-            (pareto-loop acc xs)
-            (pareto-loop
-             (cons x (remove-if worse-than-x acc)) xs)))))
+(defun pp-text (s)
+  (let ((n (utf8-length s)))
+    (when (< n *pp-width*) (list (make-box 0 n n (list s))))))
 
-(defun pareto (xs)
-  (pareto-loop nil xs))
-
-(defun box-valid (a)
-  (< (box-max a) *max-width*))
-
-(defun hcat (xs ys)
+(defun pp-hcat (xs ys)
   (let ((candidates nil))
     (dolist (x xs)
       (dolist (y ys)
         (let ((xy (box-hcat x y)))
-          (when (box-valid xy)
-            (push xy candidates)))))
-    (pareto candidates)))
+          (when (< (box-max xy) *pp-width*)
+            (push! xy candidates)))))
+    (pp-pareto candidates)))
 
-(defun choose (xs ys)
-  (pareto (append xs ys)))
+(defun pp-vcat (xs ys)
+  (pp-hcat (pp-pareto (map #'box-flush xs)) ys))
 
-(defun flush (xs)
-  (pareto (mapcar #'flush-box xs)))
+(defun pp-choose (xs ys)
+  (pp-pareto (append xs ys)))
 
-(defun vcat (a b)
-  (hcat (flush a) b))
+(defun pp-hspace (a b)
+  (pp-hcat a (pp-hcat (pp-text " ") b)))
 
-(defun text (s)
-  (remove-if-not #'box-valid (list (text-box s))))
+(defun pp-hjoin (xs)
+  (reduce #'pp-hcat (tail xs) (head xs)))
 
-(defun cat (xs ys)
-  (choose (hcat xs ys) (vcat xs ys)))
+;; Try separating the documents with spaces or stacking them.
+(defun pp-join (xs)
+  (if (nil? xs) (pp-text "")
+    (pp-choose (reduce #'pp-hspace (tail xs) (head xs))
+               (reduce #'pp-vcat (tail xs) (head xs)))))
 
-(defun render (xs)
-  (box-render
-   (car (sort xs (lambda (a b)
-                   (< (box-len a)
-                      (box-len b)))))))
+;; How many arguments stay with the operator before a hanging body?
+(defparameter *pp-hang* '((defun . 2) (cond . 0) (if . 1) (let . 1)))
 
-(render
- (cat (text "aaaaaa")
-      (text "bbbbbb")))
+(defun pp-form (x)
+  (if (atom? x) (pp-text (print-to-string x))
+    (let ((hang (assoc (head x) *pp-hang*))
+          (open (pp-text "(")) (close (pp-text ")")))
+      (cond
+        (hang
+         (let* ((n (+ 1 (tail hang)))
+                (header (pp-join (map #'pp-form (take n x))))
+                (body (pp-join (map #'pp-form (drop n x)))))
+           (pp-hcat open
+             (pp-vcat header (map (fn (b) (box-indent b 1))
+                                  (pp-hcat body close))))))
+        ((> (length x) 2)
+         (pp-hjoin (list open (pp-form (head x)) (pp-text " ")
+                         (pp-join (map #'pp-form (tail x))) close)))
+        (t (pp-hjoin (list open (pp-join (map #'pp-form x)) close)))))))
 
-(mapcar #'box-valid (text "aaaaaaaa"))
+;; Return the shortest layout, or NIL if none fit the strict width.
+(defun pp-render (boxes)
+  (when boxes
+    (let ((shorter? (fn (a b) (< (box-len a) (box-len b)))))
+      (join-strings "\n" (box-txt (head (sort boxes shorter?)))))))
 
-(defun hjoin (xs)
-  (reduce #'hcat xs))
-
-(defun hspace (a b)
-  (hcat a (hcat (text " ") b)))
-
-(defun hsep (xs)
-  (reduce #'hspace xs))
-
-(defun vjoin (xs)
-  (reduce #'vcat xs))
-
-(defun shove (a)
-  (mapcar (lambda (x) (indent-box x 1)) a))
-
-(defun join (xs)
-  (if (null xs)
-      (text "")
-      (choose (hsep xs) (vjoin xs))))
-
-(defparameter *hang* '((defun . 2)
-                       (cond . 0)
-                       (if . 1)
-                       (let . 1)
-                       ))
-
-(defmacro defun-save-code (f args body)
-  (list 'do
-        (list 'defun f args body)
-        (list 'setf
-              (list 'get (list 'quote f) (list 'quote 'code))
-              (list 'quote (list 'defun f args body)))))
-
-(defun-save-code pretty (x)
-  (cond
-    ((atom x)
-     (text (format nil "~s" x)))
-    ((listp x)
-     (let ((hang (assoc (car x) *hang*)))
-       (if hang
-           (let ((n (+ 1 (cdr hang))))
-             (hjoin
-              (list (text "(")
-                    (vcat (join (mapcar #'pretty (subseq x 0 n)))
-                          (shove
-                           (hcat (join
-                                  (mapcar #'pretty (subseq x n)))
-                                 (text ")")))))))
-           (if (> (length x) 2)
-               (hjoin (list (text "(")
-                            (pretty (car x))
-                            (text " ")
-                            (join (mapcar #'pretty (cdr x)))
-                            (text ")")))
-               (hjoin (list (text "(")
-                            (join (mapcar #'pretty x))
-                            (text ")")))
-               )
-           )))))
-
-(defun foo ()
-  (format t "~a"
-          (render
-           (pretty
-            (get 'pretty 'code)))))
+(assert (equal? "(IF P\n  X Y)" (pp-render (pp-form '(if p x y)))))
+(binding ((*pp-width* 9))
+  (assert (equal? "(F ALPHA\n   BETA)" (pp-render (pp-form '(f alpha beta))))))

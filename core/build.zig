@@ -297,10 +297,16 @@ pub fn build(b: *std.Build) void {
     b.installArtifact(wasmLib);
 
     const testStep = b.step("test", "Run unit tests");
-    testStep.dependOn(&tests.step);
+    // Several Lisp tests write to stdout, which conflicts with Zig's test protocol.
+    const runTests = std.Build.Step.Run.create(b, "run evaluator tests");
+    runTests.addArtifactArg(tests);
+    testStep.dependOn(&runTests.step);
+    const pretty = b.addRunArtifact(exe);
+    pretty.addArg("run");
+    pretty.addFileArg(b.path("../etc/pretty.wisp"));
+    testStep.dependOn(&pretty.step);
     testStep.dependOn(&testsArrowRun.step);
     testStep.dependOn(&hostTestsRun.step);
-    // Several Lisp tests write to stdout, which conflicts with Zig's test protocol.
     const installTests = b.addInstallArtifact(tests, .{ .dest_sub_path = "heap-tests" });
     b.step("heap-test-build", "Install the standalone evaluator tests").dependOn(&installTests.step);
 

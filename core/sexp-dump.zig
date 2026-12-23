@@ -68,13 +68,128 @@ pub fn dump(heap: *Heap, out: anytype, x: u32) anyerror!void {
     return dumpValue(heap, out, x, null);
 }
 
+// A presentation, not a serializer. Bound even atom output (e.g. a symbol
+// name) without allocating a temporary copy of the full text.
+pub fn describe(allocator: std.mem.Allocator, heap: *Heap, word: u32) ![]const u8 {
+    var buf: [Preview.max_bytes]u8 = undefined;
+    var preview = Preview{ .heap = heap, .out = .fixed(&buf) };
+    preview.value(word, 0) catch |err| switch (err) {
+        error.WriteFailed => {
+            preview.out.end = utf8Prefix(preview.out.buffered(), buf.len - 3).len;
+            try preview.out.writeAll("...");
+        },
+        else => return err,
+    };
+    return allocator.dupe(u8, preview.out.buffered());
+}
+
+fn utf8Prefix(bytes: []const u8, limit: usize) []const u8 {
+    if (bytes.len <= limit) return bytes;
+    var end = limit;
+    while (end > 0 and bytes[end] & 0xc0 == 0x80) end -= 1;
+    return bytes[0..end];
+}
+
+const Preview = struct {
+    const max_bytes = 1024;
+    const max_values = 128;
+    const max_depth = 16;
+
+    heap: *Heap,
+    out: std.Io.Writer,
+    remaining: usize = max_values,
+    seen: [max_values]u32 = undefined,
+    active: [max_values]bool = undefined,
+    count: usize = 0,
+
+    // A repeated ancestor closes a cycle; a completed subtree is shared.
+    // Charge the same budget for a list's spine as for vector elements.
+    fn visit(self: *Preview, x: u32) ?[]const u8 {
+        if (self.remaining == 0) return "...";
+        self.remaining -= 1;
+        switch (Wisp.tagOf(x)) {
+            .duo, .v32 => {
+                if (std.mem.findScalar(u32, self.seen[0..self.count], x)) |i|
+                    return if (self.active[i]) "#<cycle>" else "#<shared>";
+                self.seen[self.count] = x;
+                self.active[self.count] = true;
+                self.count += 1;
+            },
+            else => {},
+        }
+        return null;
+    }
+
+    fn value(self: *Preview, x: u32, depth: usize) anyerror!void {
+        const out = &self.out;
+        const start = self.count;
+        // All conses on this spine stay active while printing their tails.
+        defer @memset(self.active[start..self.count], false);
+        if (self.visit(x)) |marker| return out.writeAll(marker);
+        switch (Wisp.tagOf(x)) {
+            .duo => {
+                if (depth >= max_depth) return out.writeAll("...");
+                try out.writeByte('(');
+                var cur = x;
+                while (true) {
+                    const pair = try self.heap.row(.duo, cur);
+                    try self.value(pair.car, depth + 1);
+                    cur = pair.cdr;
+                    if (cur == Wisp.nil) break;
+                    if (Wisp.tagOf(cur) != .duo) {
+                        try out.writeAll(" . ");
+                        try self.value(cur, depth + 1);
+                        break;
+                    }
+                    if (self.visit(cur)) |marker| {
+                        try out.print(" . {s}", .{marker});
+                        break;
+                    }
+                    try out.writeByte(' ');
+                }
+                try out.writeByte(')');
+            },
+            .v32 => {
+                if (depth >= max_depth) return out.writeAll("...");
+                try out.writeByte('[');
+                for (try self.heap.v32view(x), 0..) |item, i| {
+                    if (i != 0) try out.writeByte(' ');
+                    if (self.remaining == 0) {
+                        try out.writeAll("...");
+                        break;
+                    }
+                    try self.value(item, depth + 1);
+                }
+                try out.writeByte(']');
+            },
+            .v08 => {
+                const bytes = try self.heap.v08slice(x);
+                const text = utf8Prefix(bytes, 256);
+                try out.writeByte('"');
+                for (text) |c| switch (c) {
+                    '\n' => try out.writeAll("\\n"),
+                    '"' => try out.writeAll("\\\""),
+                    '\\' => try out.writeAll("\\\\"),
+                    else => try out.writeByte(c),
+                };
+                if (text.len < bytes.len) try out.writeAll("...");
+                try out.writeByte('"');
+            },
+            .run => try out.writeAll("#<run>"),
+            .ktx => try out.writeAll("#<continuation>"),
+            .sys => if (x == Wisp.zap) try out.writeAll("#<ZAP>") else try dump(self.heap, out, x),
+            else => try dump(self.heap, out, x),
+        }
+    }
+};
+
 // A run can close over a binding that points back to the run itself.
 // Track only the active path, so shared siblings still print normally.
 const RunPath = struct { ptr: u32, parent: ?*const RunPath };
 
 fn dumpValue(heap: *Heap, out: anytype, x: u32, runs: ?*const RunPath) anyerror!void {
     switch (Wisp.tagOf(x)) {
-        .int => try out.print("{d}", .{@as(u31, @intCast(x))}),
+        .int => try out.print("{d}", .{@as(i31, @bitCast(@as(u31, @intCast(x))))}),
 
         .sys => {
             switch (x) {
@@ -217,6 +332,74 @@ test "print fixnum" {
     defer heap.deinit();
 
     try expectPrintResult(&heap, "1", 1);
+    try expectPrintResult(&heap, "1073741823", 0x3fffffff);
+    try expectPrintResult(&heap, "-1073741824", 0x40000000);
+    try expectPrintResult(&heap, "-1", 0x7fffffff);
+}
+
+fn expectDescription(heap: *Heap, expected: []const u8, x: u32) !void {
+    const actual = try describe(std.testing.allocator, heap, x);
+    defer std.testing.allocator.free(actual);
+    try std.testing.expectEqualStrings(expected, actual);
+}
+
+test "describe small values and opaque execution state" {
+    var heap = try Heap.init(std.testing.allocator, std.testing.io, .e0);
+    defer heap.deinit();
+
+    const pair = try heap.cons(0x7fffffff, 2);
+    const text = try heap.newv08("λ\n\"\\");
+    try expectDescription(&heap, "[(NIL T) (-1 . 2) \"λ\\n\\\"\\\\\"]", try heap.newv32(&.{
+        try Wisp.list(&heap, [_]u32{ Wisp.nil, Wisp.t }), pair, text,
+    }));
+
+    const run = try heap.new(.run, @import("step.zig").initRun(pair));
+    const fun = try heap.new(.fun, .{ .sym = Wisp.nil, .exp = pair, .env = run, .par = Wisp.nil, .cnt = 0 });
+    try heap.set(.duo, .cdr, pair, pair);
+    try expectDescription(&heap, "[#<run> #<ANONYMOUS-FUNCTION>]", try heap.newv32(&.{ run, fun }));
+}
+
+test "describe cycles and sharing across list spines and vectors" {
+    var heap = try Heap.init(std.testing.allocator, std.testing.io, .e0);
+    defer heap.deinit();
+
+    const tail = try heap.cons(2, Wisp.nil);
+    const list = try heap.cons(1, tail);
+    const vec = try heap.newv32(&.{ list, tail });
+    try expectDescription(&heap, "[[(1 2) #<shared>] #<shared>]", try heap.newv32(&.{ vec, vec }));
+    try expectDescription(&heap, "((2) . #<shared>)", try heap.cons(tail, tail));
+    try heap.set(.duo, .cdr, tail, list);
+    try expectDescription(&heap, "(1 2 . #<cycle>)", list);
+    try heap.set(.duo, .car, list, vec);
+    (try heap.v32slice(vec))[1] = vec;
+    try expectDescription(&heap, "[(#<cycle> 2 . #<cycle>) #<cycle>]", vec);
+}
+
+test "describe bounds nesting, traversal and UTF-8 output" {
+    var heap = try Heap.init(std.testing.allocator, std.testing.io, .e0);
+    defer heap.deinit();
+
+    var deep: u32 = 0;
+    for (0..1000) |_| deep = try heap.cons(deep, Wisp.nil);
+    const open: [Preview.max_depth]u8 = @splat('(');
+    const close: [Preview.max_depth]u8 = @splat(')');
+    try expectDescription(&heap, open ++ "..." ++ close, deep);
+    const items: [1000]u32 = @splat(0);
+    const wide = try describe(std.testing.allocator, &heap, try heap.newv32(&items));
+    defer std.testing.allocator.free(wide);
+    try std.testing.expectEqual(Preview.max_values - 1, std.mem.count(u8, wide, "0"));
+    try std.testing.expect(std.mem.endsWith(u8, wide, "...]"));
+
+    const head: [255]u8 = @splat('a');
+    const rest: [2048]u8 = @splat('b');
+    try expectDescription(&heap, "\"" ++ head ++ "...\"", try heap.newv08(head ++ "λ" ++ rest));
+    const name: [Preview.max_bytes - 6]u8 = @splat('a');
+    const symbol = try heap.newSymbol(name ++ "λ" ++ rest, Wisp.nil);
+    const bytes = try describe(std.testing.allocator, &heap, symbol);
+    defer std.testing.allocator.free(bytes);
+    try std.testing.expect(bytes.len <= Preview.max_bytes);
+    try std.testing.expect(std.unicode.utf8ValidateSlice(bytes));
+    try std.testing.expect(std.mem.endsWith(u8, bytes, "..."));
 }
 
 test "print constants" {

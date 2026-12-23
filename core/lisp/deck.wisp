@@ -1,31 +1,33 @@
 ;;; One driver owns a deck and its inboxes. Tasks ask the driver to
 ;;; transfer values. Never run a reader inline in the writer's turn.
 
-;; Two-stack FIFO: capacity, size, front, reversed back, closed.
+;; Two-stack FIFO: the back stack is in reverse order.
+(deflayout fifo capacity size front back closed)
+
 (defun make-inbox (capacity)
   (assert (and (integer? capacity) (< 0 capacity)))
-  (vector capacity 0 nil nil nil))
+  (make-fifo capacity 0 nil nil nil))
 
-(defun pending-count (box) (vector-get box 1))
-(defun inbox-closed? (box) (vector-get box 4))
-(defun close-inbox! (box) (vector-set! box 4 t))
+(defun pending-count (box) (fifo-size box))
+(defun inbox-closed? (box) (fifo-closed box))
+(defun close-inbox! (box) (setf (fifo-closed box) t))
 
 (defun offer! (box value)
   (cond ((inbox-closed? box) :closed)
-        ((eq? (pending-count box) (vector-get box 0)) :full)
-        (t (do (vector-set! box 3 (cons value (vector-get box 3)))
-               (vector-set! box 1 (+ 1 (pending-count box)))
+        ((eq? (pending-count box) (fifo-capacity box)) :full)
+        (t (do (push! value (fifo-back box))
+               (inc! (fifo-size box))
                :sent))))
 
 ;; A one-element list distinguishes a message containing NIL from EOF.
 (defun take! (box)
   (when (< 0 (pending-count box))
-    (unless (vector-get box 2)
-      (vector-set! box 2 (reverse (vector-get box 3)))
-      (vector-set! box 3 nil))
-    (let ((front (vector-get box 2)))
-      (vector-set! box 2 (tail front))
-      (vector-set! box 1 (- (pending-count box) 1))
+    (unless (fifo-front box)
+      (setf (fifo-front box) (reverse (fifo-back box)))
+      (setf (fifo-back box) nil))
+    (let ((front (fifo-front box)))
+      (setf (fifo-front box) (tail front))
+      (dec! (fifo-size box))
       (list (head front)))))
 
 (defun inbox-event (box) (cons :inbox box))
@@ -74,27 +76,28 @@
 
 ;; Ready FIFO and parked set are disjoint. A task leaves one before
 ;; entering the other; terminal tasks belong only to their observers.
+(deflayout scheduler quantum ready parked)
+
 (defun make-deck (quantum)
   (assert (and (integer? quantum) (< 0 quantum)))
-  (vector quantum (make-inbox 1073741823) nil))
+  (make-scheduler quantum (make-inbox 1073741823) nil))
 
-(defun %ready-queue (deck) (vector-get deck 1))
-(defun parked-tasks (deck) (vector-get deck 2))
+(defun parked-tasks (deck) (scheduler-parked deck))
 
 (defun spawn! (deck thunk)
   (let ((task (make-engine thunk)))
-    (offer! (%ready-queue deck) task)
+    (offer! (scheduler-ready deck) task)
     task))
 
 (defun %schedule! (deck task)
   (ecase (engine-state task)
-    (:paused (offer! (%ready-queue deck) task))
-    (:blocked (vector-set! deck 2 (cons task (parked-tasks deck))))
+    (:paused (offer! (scheduler-ready deck) task))
+    (:blocked (push! task (scheduler-parked deck)))
     (:done nil) (:failed nil) (:cancelled nil)))
 
 (defun %wake! (deck now)
   (let ((parked (parked-tasks deck)))
-    (vector-set! deck 2 nil)
+    (setf (scheduler-parked deck) nil)
     (for-each (reverse parked)
       (fn (task)
         (%poll-task! task now)
@@ -107,9 +110,9 @@
 
 (defun step-deck! (deck now)
   (when (parked-tasks deck) (%wake! deck now))
-  (let ((task (%next-task! (%ready-queue deck))))
+  (let ((task (%next-task! (scheduler-ready deck))))
     (when task
-      (advance! task (vector-get deck 0))
+      (advance! task (scheduler-quantum deck))
       (%schedule! deck task)
       task)))
 
@@ -120,8 +123,8 @@
         (t :done)))
 
 (defun deck-tasks (deck)
-  (let ((q (%ready-queue deck)))
-    (append (vector-get q 2) (reverse (vector-get q 3))
+  (let ((q (scheduler-ready deck)))
+    (append (fifo-front q) (reverse (fifo-back q))
             (reverse (parked-tasks deck)))))
 
 ;; Keep the objects themselves out of the printed view: a task can
@@ -131,14 +134,14 @@
     (ecase (head event)
       (:timer (list :timer target))
       (:exit (list :exit (engine-state target)))
-      (:inbox (list :inbox (pending-count target) (vector-get target 0)
+      (:inbox (list :inbox (pending-count target) (fifo-capacity target)
                     (if (inbox-closed? target) :closed :open))))))
 
 (defun task-view (task)
   (let ((op (engine-value task)))
     (cond ((not (eq? :blocked (engine-state task))) (list (engine-state task)))
-          ((%operation? op) (list :blocked (if (vector-get op 2) :claimed :operation)
-                                   (vector-get op 1)))
+          ((%operation? op) (list :blocked (if (operation-claimed op) :claimed :operation)
+                                   (operation-payload op)))
           ((not (pair? op)) '(:blocked :external))
           ((eq? :select (head op)) (cons :blocked (map #'%event-view (tail op))))
           ((eq? :send (head op)) (list :blocked :send (%event-view (inbox-event (second op)))))
@@ -146,18 +149,20 @@
 
 (defun cancel-deck! (deck)
   (for-each (deck-tasks deck) #'cancel-engine!)
-  (vector-set! deck 1 (make-inbox 1073741823))
-  (vector-set! deck 2 nil))
+  (setf (scheduler-ready deck) (make-inbox 1073741823))
+  (setf (scheduler-parked deck) nil))
 
 ;; Fixed groups observe all outcomes in input order. A stop only affects
 ;; this group's own deck. Guest waits have no native resources to drain.
+(deflayout task-group deck policy tasks)
+
 (defun make-group (quantum policy thunks)
   (assert (includes? '(:all :first-success :fail-fast) policy))
   (let ((deck (make-deck quantum)))
-    (vector deck policy (map (fn (f) (spawn! deck f)) thunks))))
+    (make-task-group deck policy (map (fn (f) (spawn! deck f)) thunks))))
 
-(defun group-tasks (group) (vector-get group 2))
-(defun cancel-group! (group) (cancel-deck! (vector-get group 0)))
+(defun group-tasks (group) (task-group-tasks group))
+(defun cancel-group! (group) (cancel-deck! (task-group-deck group)))
 
 (defun step-group! (group now)
   (with-vector-elements group (deck policy tasks)
@@ -171,53 +176,54 @@
             (t :blocked)))))
 
 ;; A completed task still uses its admission credit until taken.
-(defun make-pool (quantum capacity)
-  (vector (make-deck quantum) (make-inbox capacity) capacity))
+(deflayout work-pool deck results free)
 
-(defun pool-waits (pool) (parked-tasks (vector-get pool 0)))
+(defun make-pool (quantum capacity)
+  (make-work-pool (make-deck quantum) (make-inbox capacity) capacity))
+
+(defun pool-waits (pool) (parked-tasks (work-pool-deck pool)))
 
 (defun submit! (pool thunk)
-  (with-vector-elements pool (deck results free)
-    (when (< 0 free)
-      (vector-set! pool 2 (- free 1))
-      (spawn! deck thunk)
-      t)))
+  (when (< 0 (work-pool-free pool))
+    (dec! (work-pool-free pool))
+    (spawn! (work-pool-deck pool) thunk)
+    t))
 
 (defun step-pool! (pool now)
-  (let ((task (step-deck! (vector-get pool 0) now)))
-    (when (and task (finished? task)) (offer! (vector-get pool 1) task))
+  (let ((task (step-deck! (work-pool-deck pool) now)))
+    (when (and task (finished? task)) (offer! (work-pool-results pool) task))
     (when task (engine-state task))))
 
 (defun take-result! (pool)
-  (let* ((results (vector-get pool 1)) (item (when results (take! results))))
+  (let* ((results (work-pool-results pool)) (item (when results (take! results))))
     (when item
-      (vector-set! pool 2 (+ 1 (vector-get pool 2)))
+      (inc! (work-pool-free pool))
       (head item))))
 
 (defun close-pool! (pool)
-  (cancel-deck! (vector-get pool 0))
-  (vector-set! pool 1 nil)
-  (vector-set! pool 2 0))
+  (cancel-deck! (work-pool-deck pool))
+  (setf (work-pool-results pool) nil)
+  (setf (work-pool-free pool) 0))
 
 ;; Only this task can invoke the handler. Even if it sleeps or needs
 ;; many CPU slices, another command cannot enter it until it returns.
-;; Keep the recursive call last in a two-expression LET. A singleton
-;; body retains its observable DO frame and the reply on every turn.
 (defun %serve-inbox (box handler)
-  (let ((entry (receive! box)))
-    (when entry
-      (with-vector-elements (head entry) (message reply)
+  (iterate next ()
+    (when-present (entry (receive! box))
+      (with-vector-elements entry (message reply)
         (let ((result (try (cons :done (call handler message))
                         (catch (e k) (cons :failed e)))))
-          (send-message! reply result))))
-    (when entry (%serve-inbox box handler))))
+          (send-message! reply result)))
+      (call next))))
+
+(deflayout actor-ref inbox task)
 
 (defun spawn-actor! (deck capacity handler)
   (let ((box (make-inbox capacity)))
-    (vector box (spawn! deck (fn () (%serve-inbox box handler))))))
+    (make-actor-ref box (spawn! deck (fn () (%serve-inbox box handler))))))
 
-(defun actor-task (actor) (vector-get actor 1))
-(defun close-actor! (actor) (close-inbox! (vector-get actor 0)))
+(defun actor-task (actor) (actor-ref-task actor))
+(defun close-actor! (actor) (close-inbox! (actor-ref-inbox actor)))
 
 (defun ask! (actor message &optional deadline)
   (let* ((reply (make-inbox 1))
@@ -225,7 +231,7 @@
          (owner (actor-task actor))
          (timeout (when deadline (timer-event deadline)))
          (sent (if (finished? owner) :closed
-                 (send-message! (vector-get actor 0) (vector message reply)))))
+                 (send-message! (actor-ref-inbox actor) (vector message reply)))))
     (unless (eq? sent :sent) (error sent))
     (let ((result (select-event! (cons reader (cons (exit-event owner) (when timeout (list timeout)))))))
       (when (eq? (head result) timeout) (error :timeout))

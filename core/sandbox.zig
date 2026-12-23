@@ -242,6 +242,7 @@ export fn supply(ptr: [*]u8, len: usize) Status {
         var fields: [3]u32 = undefined;
         for (&fields) |*field| {
             const n = reader.takeInt(u32, .little) catch return .invalid;
+            if (n >= 0x40000000 and n < 0x80000000) return .invalid;
             field.* = if (n < 0x80000000) n else heap.newv08(reader.take(n & 0x7fffffff) catch return .invalid) catch return .failed;
         }
         rows = heap.cons(Wisp.list(&heap, &fields) catch return .failed, rows) catch return .failed;
