@@ -76,6 +76,47 @@ test("two desks, one old screen, a duplicate and a competing answer", async t =>
   k.close(); press.close();
 });
 
+test("a keyed offer survives a fork, a host restart and a reordered menu", async t => {
+  const dir = directory(t), k = town(dir);
+  const room = await k.create(`(defun room-main ()
+    (with-room-decisions 9
+      (let* ((a (vector 41)) (b (vector 41))
+             (first (offer "Copy?" (option 17 "Same" a) (option 0 "Same" b)))
+             (next (offer "Copy?" (option 0 "B" b) (option 17 "A" a))))
+        (set! *room-display* (list (if (eq? first next) 1 0) (if (eq? next b) 1 0))))))`);
+  const pick = { event: "first", wait: 1, topic: 9, choice: 0 };
+  k.post(room, pick);
+  await k.step(room);
+  assert.deepEqual(k.inspect(room).questions, [{ id: 2, topic: 9, choices: [0, 17] }]);
+  const tape = k.tape(room, 1);
+  k.close();
+  const read = await tapeReader(await WebAssembly.compile(readFileSync(new URL("../../core/zig-out/bin/wisp.wasm", import.meta.url))));
+  assert.deepEqual(read(tape, "(room-turn 0 2 17)").slice(4), [0, 0]);
+  assert.deepEqual(read(tape, "(room-turn 0 2 0)").slice(4), [1, 1]);
+  const live = town(dir);
+  assert.throws(() => live.post(room, { ...pick, event: "late" }), Conflict);
+  live.post(room, { ...pick, event: "next", wait: 2 });
+  await live.step(room);
+  assert.deepEqual(live.inspect(room).display, [1, 1]);
+  live.close();
+});
+
+test("a reviewed batch is admitted in full at an idle head, or not at all", async t => {
+  const k = town(directory(t));
+  const room = await k.create(edition);
+  for (const last of [{ ...ink, choice: 9 }, { ...ink, event: plate.event }, { ...plate, event: "again" }]) {
+    assert.throws(() => k.postBatch(room, 0, [plate, last]), Conflict);
+    assert.equal(await k.step(room), false);
+  }
+  assert.throws(() => k.postBatch(room, 1, [plate, ink]), Conflict);
+  k.postBatch(room, 0, [ink]);
+  assert.throws(() => k.postBatch(room, 0, [plate]), Conflict);
+  await k.step(room);
+  assert.equal(k.post(room, ink), "accepted");
+  assert.equal(await k.step(room), false);
+  k.close();
+});
+
 test("a denied effect rolls back its whole checkpoint, including the answer", async t => {
   const dir = directory(t), denied = town(dir);
   const room = await denied.create(`(defun room-main ()

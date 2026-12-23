@@ -9,7 +9,7 @@ function name(node) {
   return node?.dataset.packageName === "WISP" ? node.dataset.symbolName : undefined;
 }
 
-function describe(root) {
+function describe(root, bindings) {
   const groups = new WeakMap();
   function bind(node, env) {
     const id = name(node);
@@ -30,7 +30,7 @@ function describe(root) {
     const [op, arg, ...body] = forms(node);
     const callee = name(op);
     if (!op || callee === "QUOTE" || callee === "BACKQUOTE") return;
-    if (callee) op.dataset.role = ["PERFORM!", "ACCEPT"].includes(callee) ? "effect" : "call";
+    if (callee) op.dataset.role = ["PERFORM!", "ACCEPT", "OFFER", "RESTART-CHOICE", "CHOOSE"].includes(callee) ? "effect" : "call";
     else visit(op, env);
     if (!arg) return;
     if (callee === "LET" || callee === "LET*") {
@@ -59,7 +59,7 @@ function describe(root) {
     delete node.dataset.role;
     node.removeAttribute("data-lit");
   }
-  for (const expr of forms(root)) visit(expr, new Map());
+  for (const expr of forms(root)) visit(expr, new Map(bindings.map(id => [id, []])));
   return groups;
 }
 
@@ -149,7 +149,7 @@ function layout(root) {
   for (const options of plans) apply(options.find(p => p.width <= width) ?? options.at(-1));
 }
 
-export function typeset(root, { editable = false, inspect } = {}) {
+export function typeset(root, { editable = false, inspect, bindings = [] } = {}) {
   root.classList.add("dexp");
   let groups, active;
   function highlight(target) {
@@ -162,7 +162,7 @@ export function typeset(root, { editable = false, inspect } = {}) {
   }
   function refresh() {
     if (groups) highlight(null);
-    groups = describe(root);
+    groups = describe(root, bindings);
     layout(root);
     const selected = root.querySelector(".cursor > .symbol:only-child");
     if (selected) highlight(selected);
@@ -171,7 +171,9 @@ export function typeset(root, { editable = false, inspect } = {}) {
   if (editable) {
     new MutationObserver(refresh).observe(root, { childList: true, subtree: true });
   } else {
-    for (const node of root.querySelectorAll('[data-role="binding"]')) node.tabIndex = 0;
+    for (const node of root.querySelectorAll('[data-role="binding"], [data-role="use"]')) {
+      if (groups.get(node)?.[0] === node) node.tabIndex = 0;
+    }
     root.addEventListener("focusin", event => highlight(event.target));
     root.addEventListener("focusout", () => highlight(null));
   }

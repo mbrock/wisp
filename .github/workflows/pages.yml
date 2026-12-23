@@ -51,7 +51,7 @@ jobs:
         run: node --test web/cassette/sandbox-test.mjs
 
       - name: Restore native checkpoints in WebAssembly and recover killed workers and hosts
-        run: node --test web/press/test.mjs web/agent/test.mjs web/town/test.mjs
+        run: node --test web/press/test.mjs web/agent/test.mjs web/town/test.mjs web/processes/test.mjs
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5

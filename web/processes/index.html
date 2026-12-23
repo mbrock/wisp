@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Process browser · Wisp Town</title>
+<link rel="stylesheet" href="/dexp.css">
+<link rel="stylesheet" href="/style.css">
+<header>
+  <div class="brand"><svg viewBox="0 0 36 36" width="31" aria-hidden="true"><path d="M2 30V15L10 7l8 8v15M18 30V11l8-8 8 8v19Z" stroke="currentColor" stroke-width="2" fill="none"/><path d="M1 30h34M10 30v-9M26 17v-5" stroke="currentColor" stroke-width="3"/></svg>Wisp Town</div>
+  <h1>Process browser</h1>
+  <button id="refresh">Refresh</button><button id="new">＋ New room</button>
+</header>
+<p role="alert" hidden></p>
+<p id="loading" role="status">Opening the print room…</p>
+<main hidden>
+  <aside>
+    <h2>Processes <span id="count"></span></h2>
+    <nav id="jobs" aria-label="Processes"></nav>
+    <section class="ledger">
+      <h2>Issued prints</h2>
+      <div id="receipts"></div>
+      <small>Two numbered SVGs. The artists lost their replies, but the press kept both receipts.</small>
+    </section>
+  </aside>
+  <article>
+    <div class="meta"><span id="state"></span><span id="wait"></span></div>
+    <h3 id="title"></h3>
+    <p id="question"></p>
+    <div id="decision">
+      <h2>Rehearsals <span>Private Wasm copies</span></h2>
+      <div id="branches"></div>
+      <div class="commit">
+        <p id="consequence" aria-live="polite"></p>
+        <button id="apply" class="primary"></button>
+      </div>
+    </div>
+    <div id="result" hidden></div>
+    <button id="before" hidden></button>
+    <p id="feedback" role="status"></p>
+  </article>
+  <aside class="inspector">
+    <section id="suspended">
+      <h2><b id="call-title">Suspended call</b> <span>DEXP</span></h2>
+      <div id="code"></div>
+      <dl id="bindings"></dl>
+    </section>
+    <section id="handler">
+      <h2><label for="source">Decision handler</label><span>Isolated Lisp</span></h2>
+      <textarea id="source" spellcheck="false" rows="3" maxlength="3600">(fn (question keys)
+  (when (includes? keys 10) 10))</textarea>
+      <small>Return a key or <code>nil</code> to pass. One closure visits every open question in order.</small>
+      <button id="try">Rehearse on all</button>
+      <div id="proposals" aria-live="polite"></div>
+    </section>
+  </aside>
+  <footer>
+    <h2>Checkpoints</h2><nav id="turns" aria-label="Checkpoints"></nav>
+    <span id="size"></span>
+  </footer>
+</main>
+<p class="note">Native Wisp · Saved in Town. Anyone with this room link can answer. New rooms simulate a lost acknowledgement after each local print.</p>
+<script type="module" src="/client.mjs"></script>
+</html>

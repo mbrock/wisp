@@ -127,7 +127,7 @@ export function town(directory, services = new Map(), clock = Date.now) {
       .run(room, event, at, wait, topic, value);
   }
 
-  function post(room, { event, wait, topic, choice }) {
+  function admit(room, { event, wait, topic, choice }) {
     if (typeof event !== "string" || !/^[a-zA-Z0-9_-]{1,80}$/.test(event) ||
         !word(wait) || !word(topic) || !word(choice)) throw new Conflict();
     const old = lookup.get(room, event);
@@ -137,8 +137,22 @@ export function town(directory, services = new Map(), clock = Date.now) {
     }
     const q = db.prepare("SELECT * FROM waits WHERE room=? AND id=? AND ended IS NULL AND status='open'").get(room, wait);
     if (!q || q.topic !== topic || !JSON.parse(q.args).includes(choice)) throw new Conflict();
-    transaction(() => enqueue(room, event, wait, topic, choice));
+    enqueue(room, event, wait, topic, choice);
     return "pending";
+  }
+
+  // Admit a rehearsed batch together, or none of it. Each continuation
+  // still gets its own normal turn and can retire a later wait.
+  function postBatch(room, expected, answers) {
+    transaction(() => {
+      if (head.get(room)?.head !== expected || advancing.has(room) || pending.get(room)) throw new Conflict();
+      const seen = new Set();
+      for (const answer of answers) {
+        if (seen.has(answer.wait) || lookup.get(room, answer.event)) throw new Conflict();
+        seen.add(answer.wait);
+        admit(room, answer);
+      }
+    });
   }
 
   // One committed quantum per step. A failed worker leaves its input queued.
@@ -217,7 +231,8 @@ export function town(directory, services = new Map(), clock = Date.now) {
   }
 
   return {
-    create, inspect, post, step, dispatch, resolve,
+    create, inspect, step, dispatch, resolve, postBatch,
+    post: (room, answer) => transaction(() => admit(room, answer)),
     tape: (room, seq) => image.get(room, seq)?.tape,
     history: room => db.prepare(`SELECT seq,at,reason,tasks,length(tape) AS bytes,display
       FROM turns WHERE room=? ORDER BY seq`).all(room).map(r => ({ ...r, display: JSON.parse(r.display) })),

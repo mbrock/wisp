@@ -5,8 +5,11 @@ test:; cd core && zig build test
 bench:; cd core && zig build bench -Doptimize=fast
 bench-sweep:; python3 benchmarks/cross-language/sweep.py
 
-.PHONY: web core dev dev-native pages bench bench-sweep press agent town
+.PHONY: web core dev dev-native pages bench bench-sweep press agent town processes
 
+processes:
+	cd core && zig build -Doptimize=fast -Dbytecode
+	node web/processes/server.mjs
 town:
 	cd core && zig build -Doptimize=fast -Dbytecode
 	node web/town/server.mjs

@@ -44,6 +44,11 @@ Try [[file:web/town/README.md][Wisp Town]] with =make town=. Give two people sep
 the picture and ink desks of one edition. Restart the server between
 answers. The same editor wakes up and files a single numbered print.
 
+Open the [[file:web/processes/README.md][process browser]] with =make processes=. Two artists have lost
+their replies from the press. Inspect a suspended call, try sending
+again in a private copy, then use one Lisp handler to recover both
+registrations without issuing another print.
+
 Open the [[https://mbrock.github.io/wisp/cassette/][cassette player]] to load a [[file:benchmarks/tapes/README.md][cassette]] from your photo library,
 open a =.tape= file or scan another screen. Try [[https://mbrock.github.io/wisp/cassette/#starwake][Starwake]] or [[https://mbrock.github.io/wisp/cassette/#signal][Last Signal]]:
 each PNG holds the whole program. Choose Night Orchard to resume a Wisp
@@ -473,6 +478,10 @@ The /Two processes/ example starts a counter that updates one line
 with =live!=. Finish the parent and the counter keeps ticking.
 /Stop/ cancels a process and its children. /Clear finished/ releases
 a submission's records and objects once its whole family has exited.
+
+Try /Offer restarts/. Click /Use receipt/ to resume the failed addition
+with 41, or /Abandon sum/ to return =:stopped=. Both buttons come from the same
+[[file:ENGINES.md][Lisp decision]] a handler can answer without a screen.
 
 Try /Nested debugger/ and supply =(+ 10 (error :second))=. Fork
 the image at the second question, resume with 31, then switch back
