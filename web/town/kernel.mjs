@@ -156,12 +156,12 @@ export function town(directory, services = new Map(), clock = Date.now) {
   }
 
   // One committed quantum per step. A failed worker leaves its input queued.
-  async function step(room) {
+  async function step(room, time) {
     if (advancing.has(room)) throw new Conflict();
     const row = head.get(room);
     if (!row) throw new Conflict();
     let input = pending.get(room);
-    const at = input?.at ?? Math.max(row.admitted, clock());
+    const at = input?.at ?? Math.max(row.admitted, time ?? clock());
     const now = Math.floor((at - row.born) / 1000);
     if (!word(now)) throw new Error("Room clock out of range");
     const timer = row.due !== null && row.due <= at;

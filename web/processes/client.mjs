@@ -2,7 +2,7 @@ import { typeset } from "/dexp.js";
 
 const $ = selector => document.querySelector(selector);
 const alert = $("[role=alert]");
-let room = location.hash.slice(1), view, selected, busy = false;
+let room = location.hash.slice(1), apps, view, selected, busy = false;
 
 function el(tag, text, className = "") {
   const node = document.createElement(tag);
@@ -39,9 +39,12 @@ async function run(action) {
 function apply(answers) {
   run(async () => {
     const next = await request("/apply", { head: view.head, answers });
+    const woke = next.jobs.find(j => j.wait && !view.jobs.some(old => old.wait === j.wait));
+    if (woke) selected = woke.pid;
     show(next);
-    $("#feedback").textContent = answers.length === 1 ? "Answer saved in Town." : `${answers.length} answers saved in Town.`;
-    $("#feedback").scrollIntoView({ block: "nearest" });
+    $("#feedback").textContent = woke ? `Answer saved. Now waiting on ${woke.name}.` :
+      answers.length === 1 ? "Answer saved in Town." : `${answers.length} answers saved in Town.`;
+    $("article").scrollIntoView({ block: "nearest" });
   });
 }
 
@@ -49,52 +52,64 @@ function visit(seq) {
   run(async () => show(await request("/view", { seq })));
 }
 
+const states = { DONE: "Returned", BLOCKED: "Waiting", PAUSED: "Runnable", FAILED: "Failed", CANCELLED: "Cancelled" };
+
+function outcome(branch) {
+  if (branch.boundary) return `Blocked at ${branch.boundary}`;
+  if (branch.blocked) return branch.blocked;
+  if (branch.next.length) return branch.next.map(j => `→ ${j.name}: ${j.question}`).join(" ");
+  return `→ ${branch.result ?? branch.detail ?? states[branch.status]}`;
+}
+
 function inspect(job) {
   selected = job.pid;
   const past = view.head !== view.seq;
   for (const button of $("#jobs").children) button.ariaPressed = String(button.value === String(selected));
   $("#feedback").textContent = "";
-  $("#state").textContent = past ? "Read-only checkpoint" : job.wait ? "Waiting for an answer" : "Returned";
-  $("#state").classList.toggle("done", !job.wait);
+  $("#state").textContent = past ? "Read-only checkpoint" : job.wait ? "Waiting for an answer" : states[job.status];
+  $("#state").classList.toggle("done", job.status === "DONE");
   $("#wait").textContent = `Process ${job.pid}` + (job.wait ? ` / Wait ${job.wait}` : "");
   $("#title").textContent = job.name;
-  $("#question").textContent = job.question ?? `Key ${job.key} · ${job.label}`;
+  $("#question").textContent = job.question ?? (job.before != null ? `Key ${job.key} · ${job.label}` :
+    job.detail ? "Waiting for a scheduler event" : job.status === "DONE" ? "Return value" : states[job.status]);
+  $("#suspended").hidden = !job.html;
+  $(".inspector").hidden = !job.html && $("#handler").hidden;
   $("#call-title").textContent = job.wait ? "Suspended call" : `Call at checkpoint ${job.before}`;
   $("#decision").hidden = !job.wait;
-  $("#result").hidden = $("#before").hidden = !!job.wait;
-  $("#result").textContent = job.result;
-  $("#before").textContent = `Revisit checkpoint ${job.before}`;
-  $("#before").onclick = () => visit(job.before);
+  $("#result").hidden = !job.result && !job.detail;
+  $("#result").textContent = job.result ?? job.detail;
+  $("#before").hidden = !!job.wait || (job.before == null && !past);
+  $("#before").textContent = past ? "Back to live" : `Revisit checkpoint ${job.before}`;
+  $("#before").onclick = () => visit(past ? view.head : job.before);
 
   const code = el("div");
-  code.innerHTML = job.html; // DEXP output from the fixed room source only
+  code.innerHTML = job.html ?? "";
   $("#code").replaceChildren(code);
-  const locals = new Map(job.locals.map(([name, value]) => {
+  const locals = new Map((job.locals ?? []).map(([name, value]) => {
     const row = el("div");
     row.append(el("dt", name.toLowerCase()), el("dd", value));
     return [name, row];
   }));
   $("#bindings").replaceChildren(...locals.values());
-  typeset(code, { bindings: [...locals.keys()], inspect(name) {
+  if (job.html) typeset(code, { bindings: [...locals.keys()], inspect(name) {
     for (const [key, row] of locals) row.toggleAttribute("data-lit", name === key);
   }});
   if (!job.wait) return;
 
   function select(option) {
     for (const b of $("#branches").children) b.ariaPressed = String(b.value === String(option.key));
-    const veto = option.status !== "DONE";
-    $("#consequence").textContent = past ? "This is a copy of an earlier checkpoint." : veto
-      ? "This would order a second print. The room blocks a new press order."
-      : "This branch returns without another external effect.";
+    const veto = !!option.blocked;
+    $("#consequence").textContent = past ? "This is a copy of an earlier checkpoint." : option.blocked ??
+      (option.next.length ? `Opens ${option.next.length === 1 ? "a new question" : `${option.next.length} questions`}.` :
+        option.status === "DONE" ? "Returns without another external effect." : "The process will wait for another event.");
     $("#apply").textContent = past ? "Back to live" : veto ? "Blocked" : `Apply key ${option.key}`;
     $("#apply").disabled = veto && !past;
     $("#apply").onclick = past ? refresh : () => apply([{ wait: job.wait, key: option.key }]);
   }
   $("#branches").replaceChildren(...job.options.map(option => {
-    const b = el("button", "", option.status === "DONE" ? "" : "veto");
+    const b = el("button", "", option.blocked ? "veto" : "");
     b.value = option.key;
-    b.append(el("kbd", option.key), el("span", option.label),
-      el("code", option.service ? "Blocked at press.issue" : `→ ${option.result}`));
+    b.append(el("kbd", option.key), el("span", option.label), el("code", outcome(option)));
     b.onclick = () => select(option);
     return b;
   }));
@@ -106,11 +121,18 @@ function show(state) {
   $("main").hidden = false;
   const waiting = state.jobs.filter(j => j.wait);
   $("#count").textContent = `${waiting.length} open`;
+  $("#clock").hidden = !state.timer;
+  if (state.timer) {
+    $("#forecast").textContent = `If time advances ${outcome(state.timer)}`;
+    $("#advance").disabled = !!state.timer.blocked;
+    $("#advance").textContent = `Advance to ${state.timer.at} s`;
+  }
   $("#jobs").replaceChildren(...state.jobs.map(job => {
     const b = el("button");
     b.value = job.pid;
-    b.append(el("b", `0${job.pid}`), el("span", job.name), el("small", job.wait
-      ? job.form.startsWith("(RESTART-CHOICE") ? "Restart" : "Choice" : "Returned", job.wait ? "" : "done"));
+    const status = job.wait ? (job.form?.startsWith("(RESTART-CHOICE") ? "Restart" : "Choice") : states[job.status];
+    b.append(el("b", String(job.pid).padStart(2, "0")), el("span", job.name),
+      el("small", status, job.status === "DONE" ? "done" : ""));
     b.onclick = () => inspect(job);
     return b;
   }));
@@ -131,7 +153,7 @@ $("#source").oninput = () => $("#proposals").replaceChildren();
 $("#try").onclick = () => run(async () => {
   const output = $("#proposals");
   output.textContent = "Rehearsing…";
-  const { answers, error } = await request("/policy", { head: view.head, source: $("#source").value })
+  const { answers, error, blocked } = await request("/policy", { head: view.head, source: $("#source").value })
     .finally(() => output.replaceChildren());
   if (error) { output.textContent = error; return; }
   const allowed = [];
@@ -139,12 +161,13 @@ $("#try").onclick = () => run(async () => {
     const pick = answers.find(a => a.wait === job.wait);
     const option = job.options.find(o => o.key === pick?.key);
     const row = el("div");
-    const veto = option && option.status !== "DONE";
+    const veto = option?.blocked;
     row.append(el("span", job.name), el("span", !option ? "Pass" : veto ? "Blocked" : option.label, veto ? "veto" : ""));
     output.append(row);
     if (option && !veto) allowed.push(pick);
   }
-  if (allowed.length) {
+  if (blocked) output.append(el("small", blocked, "veto"));
+  else if (allowed.length) {
     const b = el("button", `Apply ${allowed.length} ${allowed.length === 1 ? "answer" : "answers"}`, "primary");
     b.onclick = () => apply(allowed);
     output.append(b);
@@ -154,13 +177,29 @@ $("#try").onclick = () => run(async () => {
 
 function refresh(fresh = false) {
   run(async () => {
+    if (!apps) {
+      apps = await request("/apps");
+      for (const { id, name } of apps) $("#program").add(new Option(name, id));
+      const initial = new URLSearchParams(location.search).get("app");
+      if (apps.some(app => app.id === initial)) $("#program").value = initial;
+    }
     if (fresh === true || !room) {
-      room = (await request("/new")).room;
+      const next = await request("/new", { app: $("#program").value });
+      if (room) history.pushState(null, "", `#${next.room}`);
+      else history.replaceState(null, "", `#${next.room}`);
+      room = next.room;
       $("main").hidden = true;
-      history.replaceState(null, "", `#${room}`);
       selected = null;
     }
     const state = await request("/view");
+    const id = room.includes(".") ? room.split(".")[0] : "press";
+    const app = apps.find(a => a.id === id);
+    $("#room-name").textContent = app.name;
+    if (!view || fresh === true) {
+      $("#program").value = id;
+      $("#source").value = app.handler ?? "(fn (question keys)\n  (head keys))";
+    }
+    $(".ledger").hidden = !state.receipts.length;
     show(state);
     for (const a of $("#receipts").children) URL.revokeObjectURL(a.href);
     $("#receipts").replaceChildren();
@@ -174,7 +213,11 @@ function refresh(fresh = false) {
     }
   });
 }
-$("#new").onclick = () => refresh(true);
+$("#advance").onclick = () => run(async () => {
+  selected = null;
+  show(await request("/advance", { head: view.head }));
+});
+$("#new").onsubmit = event => { event.preventDefault(); refresh(true); };
 $("#refresh").onclick = refresh;
 window.onhashchange = () => location.reload();
 refresh();

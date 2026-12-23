@@ -44,10 +44,11 @@ Try [[file:web/town/README.md][Wisp Town]] with =make town=. Give two people sep
 the picture and ink desks of one edition. Restart the server between
 answers. The same editor wakes up and files a single numbered print.
 
-Open the [[file:web/processes/README.md][process browser]] with =make processes=. Two artists have lost
-their replies from the press. Inspect a suspended call, try sending
-again in a private copy, then use one Lisp handler to recover both
-registrations without issuing another print.
+Open the [[file:web/processes/README.md][process browser]] with =make processes=. In /Print shop/, recover
+two lost replies without issuing another print. In /Last ferry/, answer
+the signal tower and watch the harbour master wake up, or advance time
+until the tide closes the harbour. Bring your own Town program with
+=node web/processes/server.mjs my-room.wisp= after building.
 
 Open the [[https://mbrock.github.io/wisp/cassette/][cassette player]] to load a [[file:benchmarks/tapes/README.md][cassette]] from your photo library,
 open a =.tape= file or scan another screen. Try [[https://mbrock.github.io/wisp/cassette/#starwake][Starwake]] or [[https://mbrock.github.io/wisp/cassette/#signal][Last Signal]]:
@@ -457,8 +458,10 @@ format.
 
 Open [[https://mbrock.github.io/wisp/?transcript][the transcript]] or choose /Open transcript/ in the playground.
 Each press of /Run/ (Ctrl+Enter or Cmd+Enter) starts a process in
-the same Lisp image. Try this, then run another form while the
-first one waits:
+the same Lisp image. DEXP draws submitted forms and suspended
+continuations. Point at a green name to follow its binding. /Source/
+shows the original text, including comments, and /Edit/ puts it back
+in the editor. Try this, then run another form while the first waits:
 
 #+BEGIN_SRC lisp
 (with-section "Receipt"

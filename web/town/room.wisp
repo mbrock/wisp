@@ -8,7 +8,12 @@
 (defvar *room-display* nil)
 (defvar *room-failure* nil)
 
-(defun room-spawn! (thunk) (spawn! *room* thunk))
+;; A debugging host can name and observe tasks from birth, including MAIN.
+;; Ordinary rooms keep no references to tasks after they leave the deck.
+(defvar *room-spawner* nil)
+(defvar *room-main-name* "Room main")
+(defun room-spawn! (thunk &optional name)
+  (if *room-spawner* (call *room-spawner* thunk name) (spawn! *room* thunk)))
 
 ;; The inspector can read the fourth field in a trusted copy. The kernel
 ;; still receives only fixnums, and remains the sole owner of the wait ID.
@@ -81,5 +86,5 @@
               (apply #'append (map #'%room-describe (reverse *room-waits*)))))))
 
 (defun room-start (main)
-  (set! *room-root* (room-spawn! main))
+  (set! *room-root* (room-spawn! main *room-main-name*))
   (room-turn 0 0 0))

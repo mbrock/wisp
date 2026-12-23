@@ -2,7 +2,15 @@
 :root { color-scheme:light; --text:#202e2b; --muted:#5f6a65; --rule:#d5dbd3; --pine:#125c4f; --rust:#a63f1c; --mono:ui-monospace,'SFMono-Regular',Consolas,monospace; font:15px/1.5 system-ui,sans-serif; color:var(--text); background:#f4f4ed }
 body { max-width:1510px; margin:auto; padding:0 clamp(16px,3vw,54px) }
 [hidden] { display:none!important }
-button,textarea { font:inherit; color:inherit; border-radius:6px; border:1px solid var(--rule); background:transparent }
+button,textarea,select { font:inherit; color:inherit; border-radius:6px; border:1px solid var(--rule); background:transparent }
+#new { display:flex; gap:6px }
+select { max-width:190px; padding:6px 10px; font-size:14px; background:#fffefa }
+#room-name,#jobs span,#result,#question,h3,dt { overflow-wrap:anywhere }
+#clock { margin:20px 6px 0; padding-top:20px; border-top:1px solid var(--rule) }
+#clock h2 { margin:0 0 6px }
+#advance { margin-top:10px; border-color:#abc6b9; color:var(--pine) }
+article:has(+ .inspector[hidden]) { grid-column:2/-1; border-right:none }
+#suspended[hidden] + #handler { margin:0; padding:0; border:none }
 button { cursor:pointer; font-size:14px; font-weight:550; padding:8px 13px }
 button:enabled:hover { background:#edf2ec; border-color:#72a290 }
 button:disabled { cursor:default; opacity:.56 }
@@ -78,7 +86,10 @@ footer h2 { margin:0 }
   main { grid-template-columns:54fr 46fr }
   aside:first-child { grid-column:1/-1; padding:12px 16px; border-bottom:1px solid var(--rule) }
   aside:first-child h2 { margin:0 0 7px }
-  #jobs { grid-template-columns:repeat(4,1fr) }
+  #jobs { grid-template-columns:repeat(auto-fit,minmax(125px,1fr)) }
+  #clock { display:flex; align-items:center; gap:10px; margin:10px 0 0; padding:10px 0 0; flex-wrap:wrap }
+  #clock h2,#advance { margin:0 }
+  article:has(+ .inspector[hidden]) { grid-column:1/-1 }
   #jobs button { padding:7px; column-gap:5px }
   .ledger { border:none; margin:10px 0 0; padding:0; display:flex; align-items:center }
   .ledger h2,.ledger img,#receipts img { display:none }
@@ -91,7 +102,10 @@ footer h2 { margin:0 }
   body { padding:0 12px }
   header { gap:6px; padding:14px 0; flex-wrap:wrap }
   .brand { font-size:22px; margin-right:auto }
-  h1 { order:4; flex-basis:100%; border:none; padding:0; font-size:14px }
+  h1 { border:none; padding:0; font-size:14px }
+  #new { flex-basis:100%; margin-top:6px }
+  select { flex:1; max-width:none; min-width:0; font-size:16px }
+  #clock { gap:4px 8px }
   header button { font-size:13px; padding:7px }
   main { display:block }
   #jobs { grid-template-columns:1fr 1fr }
