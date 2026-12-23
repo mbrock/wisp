@@ -90,6 +90,34 @@ each at most 64 UTF-8 bytes. Waiting doesn't spend the three-second budget;
 resuming doesn't reset it or the read limit. A compacted program must fit
 in a 2 MiB tape at each stop. A new `code` call starts with a clean sandbox.
 
+## Give the same choice to Jev
+
+With `TYPESAFE_API_KEY` set on the server, **Ask Jev** offers a second
+handler for `choose`. Try three forks at the metric question. Give Jev
+“A command-line utility that starts and exits for each file” on one and
+“Cost of one more request in a running process” on another. Leave the
+third blank to use the original inquiry. Expand the decision in the
+transcript to compare the scores. No change to the Lisp program is needed.
+
+Only **Let Jev decide** sends a request to TypeSafe. It sends the question,
+the options and either your guidance or the inquiry. It sends no heap,
+bindings or separate read log. The question and labels are program output
+and could themselves contain excerpts. The desk keeps the guidance and
+judgment with that step. Sol sees which option Jev chose, not the private
+guidance. Forking at the step starts before delegation.
+
+The [handler](jev.mjs) asks two questions in one `jev-latest` call. A
+[Choice](https://docs.typesafe.ai/primitives/choice) ranks the labels. A
+[Noul](https://docs.typesafe.ai/patterns/companion-noul) estimates whether
+the context favors one of them at all. These are experimental cutoffs:
+the top label needs at least 90% and the preference needs at least 80%.
+They do not guarantee correctness. If both pass, the desk records the
+choice before resuming with the exact same string a button would supply.
+Otherwise the program stays parked for a person. Invalid replies, timeouts
+and interrupted requests also fall back to a person without a paid retry.
+Each wait permits one optional TypeSafe call in addition to the Sol budget.
+Jev cannot answer free-text questions, approve a brief or save anything.
+
 ## A tape holds control, a journal holds evidence
 
 [The Lisp program](agent.wisp) owns the loop. Each `perform!` returns an

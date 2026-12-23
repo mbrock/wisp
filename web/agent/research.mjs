@@ -23,9 +23,17 @@ export function inference(goal, [operation, question, remaining, canDelegate, ..
   const input = [{ role: "user", content: question ? receipts.get(question).args.question : goal }];
   for (let i = 0; i < pairs.length; i += 2) {
     const call = receipts.get(pairs[i]), result = receipts.get(pairs[i + 1]);
+    let output = result.action === "finish" ? result.args.text : result.text;
+    // Each intervening step of a code call is a choice. Attribute delegated
+    // decisions without forwarding the person's private guidance to Sol.
+    if (call.action === "code") {
+      for (let step = pairs[i] + 1; step < pairs[i + 1]; step++) {
+        const choice = receipts.get(step);
+        if (choice.by === "jev") output += `\nJev selected option ${choice.index + 1} at choose #${step - pairs[i]} on the user's behalf.`;
+      }
+    }
     input.push({ type: "function_call", call_id: call.id, name: call.action, arguments: JSON.stringify(call.args) },
-      { type: "function_call_output", call_id: call.id,
-        output: result.action === "finish" ? result.args.text : result.text });
+      { type: "function_call_output", call_id: call.id, output });
   }
   const tools = [finish];
   if (remaining > 1) {

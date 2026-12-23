@@ -6,6 +6,7 @@ import { drive } from "../drive.mjs";
 import { decision, inference, respond } from "./research.mjs";
 import { lookup } from "./library.mjs";
 import { chosen, runCode } from "./code.mjs";
+import { askJev, judgment } from "./jev.mjs";
 
 const program = readFileSync(new URL("agent.wisp", import.meta.url), "utf8");
 const boot = codeMode => `(do (set-symbol-function! 'print (fn (x &optional stream) x))\n${program}\n(open-desk ${codeMode ? "t" : "nil"}))`;
@@ -13,7 +14,7 @@ const operations = ["done", "model", "search", "read", "ask", "review", "save", 
 const waits = ["ask", "review", "choice"];
 export class Conflict extends Error {}
 
-export function desk(directory, model = respond) {
+export function desk(directory, model = respond, judge = process.env.TYPESAFE_API_KEY ? askJev : null) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(join(directory, "desk.sqlite"));
   // A single owner may declare a previous model attempt orphaned. SQLite
@@ -27,6 +28,7 @@ export function desk(directory, model = respond) {
       request TEXT, receipt TEXT, PRIMARY KEY(job, step)
     );
     UPDATE turns SET state='uncertain' WHERE state='calling';
+    UPDATE turns SET state='choice' WHERE state='judging';
   `);
   const head = db.prepare("SELECT * FROM turns WHERE job=? ORDER BY step DESC LIMIT 1");
   function facts(job) {
@@ -50,17 +52,38 @@ export function desk(directory, model = respond) {
     });
   }
 
-  function transition(row, state, receipt = null) {
-    const { changes } = db.prepare(`UPDATE turns SET state=?, receipt=?, attempt=attempt+(?='calling'),
-      request=CASE WHEN kind='code' THEN NULL ELSE request END
+  function transition(row, state, receipt = null, guest = null) {
+    const { changes } = db.prepare(`UPDATE turns SET state=?, receipt=?, attempt=attempt+(? IN ('calling','judging')),
+      request=CASE WHEN kind='code' THEN NULL ELSE coalesce(?, request) END
       WHERE job=? AND step=? AND state=? AND attempt=? AND receipt IS NULL`)
-      .run(state, receipt && JSON.stringify(receipt), state, row.job, row.step, row.state, row.attempt);
+      .run(state, receipt && JSON.stringify(receipt), state, guest && JSON.stringify(guest), row.job, row.step, row.state, row.attempt);
     if (!changes) throw new Conflict();
+  }
+
+  function choose(row, guest, index, by) {
+    if (!Number.isInteger(index) || index < 0 || index >= guest.options.length) throw new Conflict();
+    transition(row, "received", { action: "choose", index, text: guest.options[index], by }, guest);
   }
 
   async function step(job, signal = new AbortController().signal) {
     const row = head.get(job);
-    if (row.state === "received" && row.kind === "choice") {
+    if (row.state === "judging") {
+      const guest = JSON.parse(row.request);
+      const { question, options, jev } = guest;
+      const start = performance.now();
+      try {
+        const result = await judge({ context: jev.guidance || row.goal, question, options }, signal);
+        Object.assign(jev, judgment(result, options), { ms: Math.round(performance.now() - start) });
+      } catch {
+        // The provider may already have charged. Leave the same wait to
+        // the person, as on a restart, without issuing a second request.
+        if (!signal.aborted) transition(row, "choice");
+        return false;
+      }
+      if (signal.aborted) return false;
+      if (jev.accepted) choose(row, guest, jev.index, "jev");
+      else transition(row, "choice", null, guest);
+    } else if (row.state === "received" && row.kind === "choice") {
       // The native desk is still waiting on the original code call. Only
       // its guest advances, with a fresh step number for the next wait.
       const saved = chosen(JSON.parse(row.request), JSON.parse(row.receipt).index);
@@ -135,7 +158,7 @@ export function desk(directory, model = respond) {
   function answer(job, { step, attempt, action, text, index }) {
     const row = head.get(job);
     if (!row || row.step !== step || row.attempt !== attempt) throw new Conflict();
-    if (action === "cancel" && [...waits, "calling", "uncertain", "ready"].includes(row.state) && row.kind !== "save") {
+    if (action === "cancel" && [...waits, "judging", "calling", "uncertain", "ready"].includes(row.state) && row.kind !== "save") {
       transition(row, "cancelled");
       active.get(job)?.controller.abort();
     } else if (action === "retry" && row.state === "uncertain") {
@@ -144,10 +167,11 @@ export function desk(directory, model = respond) {
       db.prepare("UPDATE turns SET state=CASE WHEN receipt IS NULL THEN 'ready' ELSE 'received' END WHERE job=? AND step=?").run(job, step);
     } else if (row.state === "review" && action === "approve") {
       transition(row, "received", { action });
+    } else if (row.state === "choice" && action === "jev" && judge && !row.attempt) {
+      if (typeof text !== "string" || text.length > 500) throw new Conflict();
+      transition(row, "judging", null, { ...JSON.parse(row.request), jev: { guidance: text.trim() } });
     } else if (row.state === "choice" && action === "choose") {
-      const { options } = JSON.parse(row.request);
-      if (!Number.isInteger(index) || index < 0 || index >= options.length) throw new Conflict();
-      transition(row, "received", { action, index, text: options[index] });
+      choose(row, JSON.parse(row.request), index, "human");
     } else if ((row.state === "ask" && action === "answer") ||
                (row.state === "review" && action === "revise" && JSON.parse(row.view)[2])) {
       if (typeof text !== "string" || !text.trim() || text.length > 2000) throw new Conflict();
@@ -163,8 +187,9 @@ export function desk(directory, model = respond) {
     const { goal, view } = db.prepare("SELECT goal, view FROM turns WHERE job=? AND step=1").get(job);
     return { goal, codeMode: JSON.parse(view)[0] === 8, rows: rows.map(({ guest, ...row }) => {
       if (guest) {
-        const { image, question, options, locals, calls } = JSON.parse(guest);
-        row.choice = { question, options, locals, calls, bytes: Buffer.byteLength(image, "base64") };
+        const { image, question, options, locals, calls, jev } = JSON.parse(guest);
+        row.choice = { question, options, locals, calls, jev, canAskJev: !!judge && !row.attempt,
+          bytes: Buffer.byteLength(image, "base64") };
       }
       return { ...row, receipt: JSON.parse(row.receipt) };
     }) };
@@ -180,6 +205,12 @@ export function desk(directory, model = respond) {
     if (last?.step !== step || !waits.includes(last.kind)) throw new Conflict();
     last.state = last.kind;
     last.receipt = null;
+    if (last.kind === "choice") {
+      const guest = JSON.parse(last.guest);
+      delete guest.jev;
+      last.guest = JSON.stringify(guest);
+      last.attempt = 0;
+    }
     for (const row of rows) row.tape = Buffer.from(row.tape).toString("base64");
     return gzipSync(JSON.stringify({ format: "wisp-desk-1", rows }));
   }

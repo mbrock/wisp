@@ -122,6 +122,26 @@ async function inspect(row, output) {
   output.scrollIntoView({ block: "nearest" });
 }
 
+function judgmentNote({ jev, options }) {
+  const box = node("div", "", "judgment");
+  if (!jev.probabilities) {
+    box.textContent = "No usable reply from Jev. The desk won’t retry automatically.";
+    return box;
+  }
+  const percent = p => `${Math.round(p * 100)}%`;
+  box.append(node("strong", jev.accepted ? `Jev chose “${options[jev.index]}”` : "Jev deferred to you"),
+    node("div", jev.guidance || "Based on the original inquiry"));
+  for (const [i, option] of options.entries()) {
+    const line = node("div", "", "score");
+    const bar = node("span");
+    bar.style.width = percent(jev.probabilities[i]);
+    line.append(bar, node("span", option), node("span", percent(jev.probabilities[i])));
+    box.append(line);
+  }
+  box.append(node("div", `Evidence for a preference: ${percent(jev.support)} · ${jev.ms} ms`, "meta"));
+  return box;
+}
+
 function entry(row, rows) {
   const { step, kind, receipt, ref } = row;
   const scout = kind === "model" ? ref : rows[ref - 1]?.ref && ["read", "search", "code"].includes(kind);
@@ -132,7 +152,7 @@ function entry(row, rows) {
   const count = calls?.length;
   const label = { code: "Wisp program", read: `Read ${args.file}:${args.line}`, search: `Search “${args.query}”`,
     ask: "Question for you", delegate: "Consult a scout", finish: scout ? "Scout report" : "Draft brief",
-    choose: `You chose “${receipt?.text}”`,
+    choose: `${receipt?.by === "jev" ? "Jev" : "You"} chose “${receipt?.text}”`,
     approve: "You approved", answer: "Your answer", revise: "Your revision request", saved: "Saved brief" }[receipt?.action]
     || { read: "Source excerpt", search: "Search results", model: "Model request", ask: "Awaiting answer",
       code: !receipt ? "Run in sandbox" : `${receipt.failed ? "Error" : "Result"} · ${count} ${rows[step - 2]?.choice ? "new " : ""}read${count === 1 ? "" : "s"}`,
@@ -141,6 +161,7 @@ function entry(row, rows) {
   details.append(title);
   const text = row.choice?.question || receipt?.text || args.source || args.question || args.text;
   if (text) details.append(node(receipt?.action === "result" || args.source ? "pre" : "p", text));
+  if (row.choice?.jev && row.state !== "judging") details.append(judgmentNote(row.choice));
   if (row.choice?.locals) details.append(node("pre", row.choice.locals.trimEnd()));
   if (count) {
     const reads = node("details", "", "reads");
@@ -203,25 +224,28 @@ function showPaper(rows) {
   const controls = node("div", "", "buttons"), tools = node("div", "", "utilities");
   article.append(label, copy, controls);
   $("paper").replaceChildren(article, tools);
-  const showForm = revision => {
+  const showForm = action => {
     const form = node("form"), input = node("textarea");
-    input.placeholder = revision ? "What should change?" : "Your answer…";
-    input.setAttribute("aria-label", input.placeholder);
-    input.maxLength = 2000;
-    input.required = true;
-    const send = node("button", revision ? "Send feedback" : "Send answer", "primary");
+    const jev = action === "jev";
+    input.placeholder = { revise: "What should change?", answer: "Your answer…",
+      jev: "What matters here? Leave blank to use the original inquiry." }[action];
+    input.setAttribute("aria-label", jev ? "Guidance for Jev" : input.placeholder);
+    input.maxLength = jev ? 500 : 2000;
+    input.required = !jev;
+    const send = node("button", { revise: "Send feedback", answer: "Send answer", jev: "Let Jev decide" }[action], "primary");
     form.onsubmit = event => {
       event.preventDefault();
-      if (input.value.trim()) submit(send, () => answer(revision ? "revise" : "answer", input.value.trim()));
+      if (jev || input.value.trim()) submit(send, () => answer(action, input.value.trim()));
     };
+    if (jev) form.append(node("div", "TypeSafe gets the question, options and your guidance or original inquiry. A clear match resumes the program. Otherwise you decide.", "fine"));
     form.append(input, send);
-    if (revision) form.append(button("Back", () => { form.remove(); controls.hidden = false; }, ""));
-    article.append(form);
+    if (action !== "answer") form.append(button("Back", () => { form.remove(); controls.hidden = false; }, ""));
+    controls.after(form);
     controls.hidden = true;
-    if (revision) input.focus();
+    if (action !== "answer") input.focus();
   };
   const status = { review: "Ready for review", ask: "Waiting for you", choice: "Program suspended", uncertain: "Unconfirmed call",
-    cancelled: "Stopped", done: "Saved", paused: "Worker paused" }[state];
+    judging: "Asking Jev", cancelled: "Stopped", done: "Saved", paused: "Worker paused" }[state];
   const saving = current.kind === "save" || current.receipt?.action === "approve";
   $("status").textContent = status ?? (saving ? "Saving" : "Researching");
   const source = rows[ref - 1]?.receipt;
@@ -232,20 +256,26 @@ function showPaper(rows) {
     brief(copy, text);
     if (state === "review") {
       controls.append(button("Approve & save", () => answer("approve"), "primary"));
-      if (current.remaining) controls.append(button("Request revision", () => showForm(true), ""));
+      if (current.remaining) controls.append(button("Request revision", () => showForm("revise"), ""));
     } else if (state === "done") controls.append(button("Download brief", () => download("brief.txt", new Blob([text])), "primary"));
-  } else if (state === "choice") {
-    const { question, options, locals, bytes } = current.choice;
+  } else if (state === "choice" || state === "judging") {
+    const { question, options, locals, bytes, canAskJev, jev } = current.choice;
     label.textContent = `Inside the Wisp program · ${bytes.toLocaleString()} bytes saved`;
     copy.textContent = question;
-    for (const [index, option] of options.entries())
-      controls.append(button(option, () => answer("choose", undefined, index), "primary"));
-    article.append(node("p", "Pick a value to resume, or fork here to try another path.", "fine"));
+    if (state === "judging") {
+      controls.append(node("span", "Waiting for Jev. Your program is still suspended.", "fine"));
+    } else {
+      if (jev) controls.before(judgmentNote(current.choice));
+      for (const [index, option] of options.entries())
+        controls.append(button(option, () => answer("choose", undefined, index), "primary"));
+      if (canAskJev) controls.append(button("Ask Jev…", () => showForm("jev"), ""));
+      controls.append(node("p", "Pick a value to resume, or fork here to try another path.", "fine"));
+    }
     if (locals) article.append(node("div", "Local bindings at choose", "label"), node("pre", locals.trimEnd()));
   } else if (state === "ask") {
     label.textContent = "A question from the agent";
     copy.textContent = source.args.question;
-    showForm(false);
+    showForm("answer");
   } else if (state === "uncertain") {
     label.textContent = "No usable model receipt";
     copy.textContent = "The provider may have processed this request. Retrying sends the same input and may incur another charge.";
@@ -263,7 +293,7 @@ function showPaper(rows) {
       || "Checking the library. You can close this tab and come back to the same link.";
   }
   if (["ask", "review", "choice"].includes(state)) tools.append(...forkButtons(current));
-  if (["ask", "review", "choice", "calling", "uncertain"].includes(state) || (current.kind === "code" && state === "ready"))
+  if (["ask", "review", "choice", "judging", "calling", "uncertain"].includes(state) || (current.kind === "code" && state === "ready"))
     tools.append(button("Stop inquiry", () => answer("cancel")));
   const program = rows.findLast(r => r.receipt?.action === "code");
   if (program) {
@@ -290,7 +320,7 @@ async function refresh() {
     const { goal, rows, codeMode } = await response.json();
     if (generation !== epoch) return;
     const last = rows.at(-1);
-    delay = ["ready", "calling", "received"].includes(last.state) ? 700 : 3000;
+    delay = ["ready", "calling", "judging", "received"].includes(last.state) ? 700 : 3000;
     if (!version) {
       $("work").hidden = $("new").hidden = false;
       $("question").textContent = goal;

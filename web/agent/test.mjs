@@ -331,3 +331,80 @@ test("a restored guest keeps its authority and remaining budgets", async () => {
   assert.match(result.text, /32 reads/);
   assert.equal(result.calls.length, 1);
 });
+
+test("Jev can supply a choice once, but cannot approve or replace a weak decision", async t => {
+  const dir = directory(t), requests = [];
+  const source = '(let* ((private 42)) (list private (choose "Which?" "A" "B")))';
+  const model = request => request.input.length === 1 ? call("code", { source }) : call("finish", { text: request.input.at(-1).output });
+  const result = (p, support, choice = "option1") => ({ model: "jev-test", answers: {
+    pick: { type: "choice", choice, probabilities: { option0: 1 - p, option1: p } },
+    supported: { type: "noul", noul: support },
+  } });
+  const pending = Promise.withResolvers();
+  const results = [result(0.9, 0.8), result(0.99, 0.79), result(0.89, 1), result(1, 1, "approve"), pending.promise];
+  const judge = request => { requests.push(request); return results.shift(); };
+  const d = desk(dir, model, judge);
+  await d.start("a", "original", true);
+  await d.run("a");
+  const wait = d.inspect("a").rows.at(-1);
+  const delegate = { ...wait, action: "jev", text: "my policy" };
+  d.answer("a", delegate);
+  assert.throws(() => d.answer("a", delegate), Conflict);
+  await d.step("a");
+  assert.deepEqual(requests, [{ context: "my policy", question: "Which?", options: ["A", "B"] }]);
+  d.close();
+  const next = desk(dir, model, judge);
+  await Promise.all(next.recover());
+  assert.equal(requests.length, 1);
+  const rows = next.inspect("a").rows;
+  assert.equal(rows[1].receipt.by, "jev");
+  assert.equal(rows[2].receipt.text, '(42 "B")');
+  assert.match(rows.at(-2).receipt.args.text, /Jev selected option 2/);
+  assert.doesNotMatch(rows.at(-2).receipt.args.text, /my policy/);
+  assert.throws(() => next.answer("a", { ...delegate, step: rows.at(-1).step }), Conflict);
+  const fork = next.pack("a", wait.step);
+  for (const id of ["unsupported", "split", "invalid"]) {
+    next.restore(id, fork);
+    assert.deepEqual(next.inspect(id).rows.at(-1), wait);
+    next.answer(id, { ...delegate, text: "" });
+    await next.run(id);
+    assert.equal(requests.at(-1).context, "original");
+    const human = next.inspect(id).rows.at(-1);
+    assert.equal(human.state, "choice");
+    assert.equal(human.choice.canAskJev, false);
+    assert.throws(() => next.answer(id, { ...delegate, attempt: human.attempt }), Conflict);
+    next.answer(id, { ...human, action: "choose", index: 0 });
+    await next.run(id);
+    assert.equal(next.inspect(id).rows.at(-2).receipt.args.text, '(42 "A")');
+  }
+  next.restore("late", fork);
+  next.answer("late", delegate);
+  const work = next.run("late");
+  next.answer("late", { ...next.inspect("late").rows.at(-1), action: "cancel" });
+  pending.resolve(result(1, 1));
+  await work;
+  assert.equal(next.inspect("late").rows.at(-1).state, "cancelled");
+  next.close();
+});
+
+test("an interrupted Jev call returns the suspended program to a human without retrying", async t => {
+  const dir = directory(t);
+  crash(dir, `
+    const d = desk(dir, () => call('code', { source: '(choose "Which?" "A" "B")' }), die);
+    await d.start('a', 'goal', true);
+    await d.run('a');
+    d.answer('a', { step: 2, attempt: 0, action: 'jev', text: '' });
+    await d.run('a');
+  `);
+  const d = desk(dir, () => call("finish", { text: "Checked" }), null);
+  assert.deepEqual(d.recover(), []);
+  const wait = d.inspect("a").rows.at(-1);
+  assert.equal(wait.state, "choice");
+  assert.equal(wait.attempt, 1);
+  d.restore("fork", d.pack("a", wait.step));
+  assert.throws(() => d.answer("fork", { ...wait, attempt: 0, action: "jev", text: "" }), Conflict);
+  d.answer("a", { ...wait, action: "choose", index: 1 });
+  await d.run("a");
+  assert.equal(d.inspect("a").rows[2].receipt.text, '"B"');
+  d.close();
+});

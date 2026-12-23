@@ -59,6 +59,13 @@ code { font: .85em ui-monospace,monospace; background:#eff1e8; padding:1px 3px }
 .small:hover { color:var(--accent); background:transparent; text-decoration:underline }
 .utilities { display:flex; flex-wrap:wrap; gap:16px; margin:12px 0 }
 article form { margin-top:18px; padding:12px; box-shadow:none }
+article form + .label { margin-top:20px }
+article .buttons .fine { flex-basis:100%; margin-top:4px }
+article form .fine { margin:0 0 12px }
+.judgment { display:grid; gap:6px; margin:0 0 16px; font-size:14px; overflow-wrap:anywhere }
+.entry .judgment { margin-left:34px }
+.score { position:relative; display:flex; justify-content:space-between; gap:10px; background:#eef0e8; isolation:isolate; padding:4px 8px; font-variant-numeric:tabular-nums }
+.score span:first-child { position:absolute; inset:0 auto 0 0; background:#c9dfd0; z-index:-1 }
 article form button + button { margin-left:8px }
 article textarea { min-height:66px }
 h2 { font-size:29px; line-height:1.2; letter-spacing:-.04em; margin:0 0 6px }
