@@ -136,6 +136,11 @@ internal composition boundaries.
 The added run register changes the image layout to tape =v0.9.0=.
 Older tapes are rejected explicitly; there is no image migration.
 
+The [[file:benchmarks/tapes/README.md][cassette experiments]] put a complete tape in the pixels of a
+labeled PNG, JPEG or short MP4. The reader recovers the original bytes
+without running them. The experiments compare column encodings and
+test which images and movies survive recompression.
+
 * Variable scope and evaluation
 
 Function parameters and =let= bindings are always lexical. Reads and

@@ -1,0 +1,31 @@
+mode,width,fps,crf_or_quality,trim_s,file_bytes,field_capacity,worst_block_errors,result
+h264,720,30,28,0,963382,,,exact
+h264,480,15,30,0,300550,,,exact
+h264,480,15,38,0,130548,,,exact
+h264,360,15,34,0,187064,,,exact
+h264,360,15,39,0,98168,,,incomplete page group 0
+h264,240,15,22,0,218612,,,exact
+h264,480,15,30,0.25,286897,,,exact
+h264,480,15,30,0.5,263914,,,exact
+h264,480,15,30,0.75,232703,,,exact
+h264,480,15,30,1.0,225434,,,incomplete page group 0
+jpeg,1920,,90,,852780,,,exact
+jpeg,1920,,50,,450120,,,exact
+jpeg,1920,,30,,380930,,,exact
+jpeg,1920,,25,,371631,,,exact
+jpeg,1920,,20,,365213,,,uncorrectable
+haze,1920,,10,,418067,114492,14,exact
+haze,1920,,8,,415888,114492,35,uncorrectable
+city,1920,,25,,603120,229187,12,exact
+city,1920,,20,,598640,229187,66,uncorrectable
+duo,1920,,40,,1235680,305515,7,exact
+duo,1920,,30,,1079569,305515,34,uncorrectable
+quad,1920,,75,,1777300,611233,6,exact
+quad,1920,,65,,1564547,611233,24,exact
+quad,1920,,60,,1482111,611233,43,uncorrectable
+oct,1920,,85,,2094178,916951,15,exact
+oct,1920,,80,,1877179,916951,45,uncorrectable
+hex,1920,,95,,3146801,1222669,4,exact
+hex,1920,,90,,2438432,1222669,40,uncorrectable
+fog,1920,,98,,3997060,1528387,1,exact
+fog,1920,,95,,3115379,1528387,45,uncorrectable
