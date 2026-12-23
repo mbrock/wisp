@@ -32,10 +32,22 @@ function encode(rows) {
 export function chosen(wait, index) {
   const { image, remaining, priorReads, calls, choices, options } = wait;
   const input = encode([[0, index, options[index]]]).toString("base64");
-  return { image, input, remaining, priorReads: priorReads + calls.length, choices: choices + 1 };
+  const policy = wait.policy?.image ? wait.policy : undefined;
+  return { image, input, remaining, priorReads: priorReads + calls.length, choices: choices + 1, policy };
 }
 
-export async function runCode(source, signal, { saved, commit, canChoose = false } = {}) {
+// The handler never shares a VM with the program. Supply labels as literal
+// data, even when they contain reader syntax. Only the desk selects this mode.
+export async function runPolicy({ question, options, policy }, signal) {
+  const rows = encode(options.map((label, i) => [i, question, label]));
+  const saved = policy.image && { image: policy.image, input: rows.toString("base64") };
+  const program = `(%serve-decisions\n${policy.source}\n(send! :library (vector "policy" "start")))`;
+  const result = await runCode(program, signal, { saved, decision: { rows: saved ? null : rows, options } });
+  if (!result.image) return { error: result.failed ? result.text : "Expected a decision handler." };
+  return result;
+}
+
+export async function runCode(source, signal, { saved, commit, canChoose = false, decision } = {}) {
   const { calls = [], priorReads = 0, choices = 0, remaining = 3000 } = saved ?? {};
   const failure = error => ({ action: "result", failed: true, text: `Wisp error: ${error}`, calls });
   if (!saved && Buffer.byteLength(source) > 4000) return failure("Use at most 4000 bytes of source.");
@@ -59,7 +71,21 @@ export async function runCode(source, signal, { saved, commit, canChoose = false
       return;
     }
     if (request.some(s => !s.trim() || Buffer.byteLength(s) > 512)) return resolve(failure("Invalid argument."));
-    const checkpoint = { image, remaining: left, calls, priorReads, choices };
+    if (decision) {
+      const [op, action, label] = request;
+      if (op !== "policy") return resolve(failure("Handlers can only return an option or nil."));
+      if (decision.rows) {
+        if (action !== "start" || request.length !== 2) return resolve(failure("Expected a decision handler."));
+        worker.postMessage(decision.rows);
+        decision.rows = null;
+        return;
+      }
+      if (action === "pass" && request.length === 2) return resolve({ image });
+      const index = decision.options.indexOf(label);
+      if (action === "pick" && request.length === 3 && index >= 0) return resolve({ image, index });
+      return resolve(failure("Return an exact option or nil."));
+    }
+    const checkpoint = { image, remaining: left, calls, priorReads, choices, policy: saved?.policy };
     if (request[0] === "choose") {
       const [, question, ...options] = request;
       if (!canChoose || choices >= 4) return resolve(failure("No more human choices available."));

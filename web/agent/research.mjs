@@ -29,7 +29,8 @@ export function inference(goal, [operation, question, remaining, canDelegate, ..
     if (call.action === "code") {
       for (let step = pairs[i] + 1; step < pairs[i + 1]; step++) {
         const choice = receipts.get(step);
-        if (choice.by === "jev") output += `\nJev selected option ${choice.index + 1} at choose #${step - pairs[i]} on the user's behalf.`;
+        const handler = { jev: "Jev", wisp: "The user's Wisp handler" }[choice.by];
+        if (handler) output += `\n${handler} selected option ${choice.index + 1} at desk choice #${step - pairs[i]} on the user's behalf.`;
       }
     }
     input.push({ type: "function_call", call_id: call.id, name: call.action, arguments: JSON.stringify(call.args) },

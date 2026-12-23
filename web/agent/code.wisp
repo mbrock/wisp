@@ -4,8 +4,17 @@
   (defun lines (file start) (send! :library (vector "lines" file (print-to-string start))))
   (defun samples (job engine) (send! :library (vector "samples" job engine)))
 
-  (defmacro choose (question &rest options)
-    `(third (head (send! :library (vector (env) "choose" ,question ,@options)))))
+  (defun %ask-desk (request resume raise)
+    (let* ((fields (cons (third request) (cons "choose" (cons (head request) (second request)))))
+           (reply (send! :library (vector-from-list fields))))
+      (call resume (third (head reply)))))
+
+  ;; In a separate heap, each answer suspends the policy until the next
+  ;; question. The closure, including its local state, travels on that tape.
+  (defun %serve-decisions (policy rows)
+    (let* ((answer (call policy (second (head rows)) (map #'third rows)))
+           (reply (if answer (vector "policy" "pick" answer) (vector "policy" "pass"))))
+      (%serve-decisions policy (send! :library reply))))
 
   (defun take (n xs)
     (when (and xs (< 0 n)) (cons (head xs) (take (- n 1) (tail xs)))))
@@ -32,5 +41,5 @@
 
   (defun with-library (thunk)
     (call-with-effect-handler :library
-      (fn () (vector (call thunk)))
+      (fn () (vector (call-with-effect-handler :decision thunk #'%ask-desk)))
       (fn (request resume raise) (vector request resume)))))

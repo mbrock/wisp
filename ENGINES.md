@@ -26,6 +26,30 @@ runs once and the loop finishes with exactly 1,001 calls.
 It cannot clone a socket, withdraw a write or guarantee that two restored
 images won't perform the same operation. Keep live I/O in the driver.
 
+## Let the caller decide
+
+`choose` asks the nearest [decision handler](core/lisp/decision.wisp).
+The handler receives a question and a list of options. Return one of them
+or return `nil` to pass the same question outward. Here the print shop
+knows its paper stock, while the customer supplies the ink:
+
+```lisp
+(defun order ()
+  (list (choose :paper :linen :plain) (choose :ink :red :blue)))
+
+(with-decision-handler (fn (q options) (when (eq? q :ink) :blue))
+  (with-decision-handler (fn (q options) (when (eq? q :paper) :linen))
+    (order))) ; (:LINEN :BLUE)
+```
+
+The policy runs outside its own handler. It can ask a different question
+with `choose` or park its engine with `engine-await`. Resuming reinstalls
+the handler for subsequent calls. A value outside the options signals
+`invalid-decision` at the original `choose`. Reserve `nil` for passing.
+Without an outer handler, an unanswered choice is an unhandled effect.
+[Fieldwork](web/agent/README.md#attach-a-wisp-handler) supplies an outer
+handler that saves the computation and presents the choice at the desk.
+
 ## Advance one engine
 
 ```lisp

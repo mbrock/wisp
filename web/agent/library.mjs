@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 // Only these literal names are resolved. A tool argument is a Map key, never a path.
 const library = new Map([
   "README.org", "ENGINES.md", "HOST.md", "CONDITIONS.md", "BYTECODE.md",
-  "core/lisp/engine.wisp", "core/lisp/deck.wisp", "core/lisp/game.wisp",
+  "core/lisp/engine.wisp", "core/lisp/deck.wisp", "core/lisp/game.wisp", "core/lisp/decision.wisp",
   "web/transcript.wisp", "web/press/README.md", "web/press/press.wisp", "web/press/studio.mjs",
   "web/agent/agent.wisp", "web/agent/desk.mjs", "web/agent/code.wisp", "web/agent/library.mjs",
 ].map(name => [name, readFileSync(new URL(`../../${name}`, import.meta.url), "utf8").split("\n")]));

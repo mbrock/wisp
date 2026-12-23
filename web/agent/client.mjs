@@ -142,6 +142,37 @@ function judgmentNote({ jev, options }) {
   return box;
 }
 
+function handlerEditor(form, input, { options, policy }) {
+  const examples = {
+    "Every other": `(let ((turn 0))
+  (fn (question options)
+    (set! turn (+ turn 1))
+    (when (eq? (mod turn 2) 1)
+      (head options))))`,
+    "Match text": `(fn (question options)
+  (let ((hits (filter options
+                (fn (s) (string-search s "Extra" 0)))))
+    (when (eq? (length hits) 1) (head hits))))`,
+    "Always second": `(fn (question options)
+  (second options))`,
+  };
+  form.className = "handler";
+  input.spellcheck = false;
+  input.autocapitalize = "off";
+  input.value = policy?.source ?? examples["Every other"];
+  const list = node("ol"), presets = node("div", "", "presets");
+  for (const option of options) list.append(node("li", option));
+  for (const [name, source] of Object.entries(examples)) {
+    presets.append(button(name, () => { input.value = source; input.oninput(); input.focus(); }, ""));
+  }
+  input.oninput = () => {
+    for (const preset of presets.children) preset.setAttribute("aria-pressed", input.value === examples[preset.textContent]);
+  };
+  input.oninput();
+  form.append(node("strong", "Wisp decision handler"), list, presets, input,
+    node("div", "Return an option to resume, or nil to pass the choice back to you. The handler remembers its state until this program ends or you replace it.", "fine"));
+}
+
 function entry(row, rows) {
   const { step, kind, receipt, ref } = row;
   const scout = kind === "model" ? ref : rows[ref - 1]?.ref && ["read", "search", "code"].includes(kind);
@@ -152,7 +183,7 @@ function entry(row, rows) {
   const count = calls?.length;
   const label = { code: "Wisp program", read: `Read ${args.file}:${args.line}`, search: `Search “${args.query}”`,
     ask: "Question for you", delegate: "Consult a scout", finish: scout ? "Scout report" : "Draft brief",
-    choose: `${receipt?.by === "jev" ? "Jev" : "You"} chose “${receipt?.text}”`,
+    choose: `${{ jev: "Jev", wisp: "Wisp handler" }[receipt?.by] ?? "You"} chose “${receipt?.text}”`,
     approve: "You approved", answer: "Your answer", revise: "Your revision request", saved: "Saved brief" }[receipt?.action]
     || { read: "Source excerpt", search: "Search results", model: "Model request", ask: "Awaiting answer",
       code: !receipt ? "Run in sandbox" : `${receipt.failed ? "Error" : "Result"} · ${count} ${rows[step - 2]?.choice ? "new " : ""}read${count === 1 ? "" : "s"}`,
@@ -161,6 +192,12 @@ function entry(row, rows) {
   details.append(title);
   const text = row.choice?.question || receipt?.text || args.source || args.question || args.text;
   if (text) details.append(node(receipt?.action === "result" || args.source ? "pre" : "p", text));
+  const policy = row.choice?.policy;
+  if (policy) {
+    const result = row.state === "handling" ? "Running" : policy.error ??
+      `${receipt?.by === "wisp" ? "Answered" : "Passed"} · ${policy.bytes.toLocaleString()} bytes saved`;
+    details.append(node("p", `Wisp handler · ${result}`, "meta"), node("pre", policy.source));
+  }
   if (row.choice?.jev && row.state !== "judging") details.append(judgmentNote(row.choice));
   if (row.choice?.locals) details.append(node("pre", row.choice.locals.trimEnd()));
   if (count) {
@@ -226,26 +263,29 @@ function showPaper(rows) {
   $("paper").replaceChildren(article, tools);
   const showForm = action => {
     const form = node("form"), input = node("textarea");
-    const jev = action === "jev";
-    input.placeholder = { revise: "What should change?", answer: "Your answer…",
+    const jev = action === "jev", handler = action === "handler";
+    input.placeholder = { revise: "What should change?", answer: "Your answer…", handler: "Wisp decision handler",
       jev: "What matters here? Leave blank to use the original inquiry." }[action];
     input.setAttribute("aria-label", jev ? "Guidance for Jev" : input.placeholder);
-    input.maxLength = jev ? 500 : 2000;
+    input.maxLength = jev ? 500 : handler ? 3000 : 2000;
     input.required = !jev;
-    const send = node("button", { revise: "Send feedback", answer: "Send answer", jev: "Let Jev decide" }[action], "primary");
+    const send = node("button", { revise: "Send feedback", answer: "Send answer", jev: "Let Jev decide", handler: "Run handler" }[action], "primary");
     form.onsubmit = event => {
       event.preventDefault();
+      if (handler && new TextEncoder().encode(input.value).length > 3000) return message("The handler must fit in 3,000 UTF-8 bytes.");
       if (jev || input.value.trim()) submit(send, () => answer(action, input.value.trim()));
     };
     if (jev) form.append(node("div", "TypeSafe gets the question, options and your guidance or original inquiry. A clear match resumes the program. Otherwise you decide.", "fine"));
-    form.append(input, send);
+    if (handler) handlerEditor(form, input, current.choice);
+    else form.append(input);
+    form.append(send);
     if (action !== "answer") form.append(button("Back", () => { form.remove(); controls.hidden = false; }, ""));
     controls.after(form);
     controls.hidden = true;
     if (action !== "answer") input.focus();
   };
   const status = { review: "Ready for review", ask: "Waiting for you", choice: "Program suspended", uncertain: "Unconfirmed call",
-    judging: "Asking Jev", cancelled: "Stopped", done: "Saved", paused: "Worker paused" }[state];
+    judging: "Asking Jev", handling: "Running Wisp handler", cancelled: "Stopped", done: "Saved", paused: "Worker paused" }[state];
   const saving = current.kind === "save" || current.receipt?.action === "approve";
   $("status").textContent = status ?? (saving ? "Saving" : "Researching");
   const source = rows[ref - 1]?.receipt;
@@ -258,17 +298,27 @@ function showPaper(rows) {
       controls.append(button("Approve & save", () => answer("approve"), "primary"));
       if (current.remaining) controls.append(button("Request revision", () => showForm("revise"), ""));
     } else if (state === "done") controls.append(button("Download brief", () => download("brief.txt", new Blob([text])), "primary"));
-  } else if (state === "choice" || state === "judging") {
-    const { question, options, locals, bytes, canAskJev, jev } = current.choice;
+  } else if (["choice", "judging", "handling"].includes(state)) {
+    const { question, options, locals, bytes, canAskJev, jev, policy } = current.choice;
     label.textContent = `Inside the Wisp program · ${bytes.toLocaleString()} bytes saved`;
     copy.textContent = question;
-    if (state === "judging") {
-      controls.append(node("span", "Waiting for Jev. Your program is still suspended.", "fine"));
+    if (state !== "choice") {
+      controls.append(node("span", `${state === "judging" ? "Waiting for Jev" : "Running your handler"}. Your program is still suspended.`, "fine"));
     } else {
+      if (policy) {
+        const note = node("div", "", "policy-note");
+        note.append(node("strong", policy.error ? "The handler stopped" : "Your handler passed this choice to you"),
+          node("div", policy.error ?? "It will run again on the next choice in this program."),
+          button("Remove handler", () => answer("detach")));
+        controls.before(note);
+      }
       if (jev) controls.before(judgmentNote(current.choice));
+      const choices = node("div", "", "buttons choices");
       for (const [index, option] of options.entries())
-        controls.append(button(option, () => answer("choose", undefined, index), "primary"));
+        choices.append(button(option, () => answer("choose", undefined, index), "primary"));
+      controls.append(choices);
       if (canAskJev) controls.append(button("Ask Jev…", () => showForm("jev"), ""));
+      controls.append(button(policy ? "Edit handler…" : "Wisp handler…", () => showForm("handler"), ""));
       controls.append(node("p", "Pick a value to resume, or fork here to try another path.", "fine"));
     }
     if (locals) article.append(node("div", "Local bindings at choose", "label"), node("pre", locals.trimEnd()));
@@ -293,7 +343,7 @@ function showPaper(rows) {
       || "Checking the library. You can close this tab and come back to the same link.";
   }
   if (["ask", "review", "choice"].includes(state)) tools.append(...forkButtons(current));
-  if (["ask", "review", "choice", "judging", "calling", "uncertain"].includes(state) || (current.kind === "code" && state === "ready"))
+  if (["ask", "review", "choice", "handling", "judging", "calling", "uncertain"].includes(state) || (current.kind === "code" && state === "ready"))
     tools.append(button("Stop inquiry", () => answer("cancel")));
   const program = rows.findLast(r => r.receipt?.action === "code");
   if (program) {
@@ -320,7 +370,7 @@ async function refresh() {
     const { goal, rows, codeMode } = await response.json();
     if (generation !== epoch) return;
     const last = rows.at(-1);
-    delay = ["ready", "calling", "judging", "received"].includes(last.state) ? 700 : 3000;
+    delay = ["ready", "calling", "handling", "judging", "received"].includes(last.state) ? 700 : 3000;
     if (!version) {
       $("work").hidden = $("new").hidden = false;
       $("question").textContent = goal;
@@ -332,7 +382,7 @@ async function refresh() {
     log.lastElementChild?.remove();
     for (const row of rows.slice(log.childElementCount)) log.append(entry(row, rows));
     if (follow) log.scrollTop = log.scrollHeight;
-    const calls = rows.reduce((n, r) => n + r.attempt, 0);
+    const calls = rows.reduce((n, r) => n + (r.choice ? Number(!!r.choice.jev) : r.attempt), 0);
     const reads = rows.reduce((n, r) => n + (r.choice?.calls.length ?? r.receipt?.calls?.length ?? 0), 0);
     $("metrics").textContent = `${rows.length} checkpoint${rows.length === 1 ? "" : "s"} · ${calls} model call${calls === 1 ? "" : "s"}` +
       (codeMode ? ` · ${reads} read${reads === 1 ? "" : "s"}` : "");

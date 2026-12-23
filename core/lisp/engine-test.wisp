@@ -218,4 +218,21 @@
     (assert (eq? :done (%settle g 0 100)))
     (assert (equal? '(:skip :skip) (map #'engine-value (game-rules g))))))
 
+;; The policy itself can park the engine. Its answer resumes the original
+;; computation, and the next decision still sees the same closure.
+(let ((job (make-engine
+             (fn ()
+               (let ((cached nil))
+                 (with-decision-handler
+                   (fn (q options)
+                     (unless cached (set! cached (engine-await q)))
+                     cached)
+                   (list (choose :ink :red :blue) (choose :again :blue :red))))))))
+  (assert (eq? :blocked (advance! job 10000)))
+  (assert (eq? :ink (engine-value job)))
+  (gc)
+  (assert (answer! job (engine-ticket job) :blue))
+  (assert (eq? :done (advance! job 10000)))
+  (assert (equal? '(:blue :blue) (engine-value job))))
+
 42

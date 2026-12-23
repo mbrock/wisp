@@ -312,6 +312,117 @@ test("a choice travels with its closure, forks after answering, and returns once
   resumed.close();
 });
 
+test("nested decision handlers can ask outward, decline and resume with their scope intact", async () => {
+  const wait = await runCode(`
+    (defun pick (q) (choose q "A" "B"))
+    (with-decision-handler (fn (q xs) (when (string-equal? q "outer") (head xs)))
+      (let ((count 0))
+        (with-decision-handler
+          (fn (q xs)
+            (set! count (+ count 1))
+            (if (eq? count 1) nil
+              (if (eq? count 2) (choose "Confirm" "A" "B") (second xs))))
+          (list (pick "outer") (pick "inner") (pick "outer") count))))`, undefined, { canChoose: true });
+  assert.equal(wait.question, "Confirm");
+  assert.match(wait.locals, /COUNT = 2/);
+  for (const [index, answer] of [[0, "A"], [1, "B"]]) {
+    const result = await runCode(null, undefined, { saved: chosen(wait, index) });
+    assert.equal(result.text, `("A" "${answer}" "B" 3)`);
+  }
+  const bad = await runCode(`(with-decision-handler (fn (q xs) "C")
+    (try (choose "test" "A" "B") (catch (e k) e)))`);
+  assert.equal(bad.text, '(INVALID-DECISION "C")');
+});
+
+test("a separate Wisp handler survives a kill, a library read and a portable human fork", async t => {
+  const dir = directory(t);
+  const source = `(let* ((x (choose "One" "A" "B")) (n (length (samples "fields" "vm")))
+                       (y (choose "Two" "C" "D")) (z (choose "Three" "E" "F")))
+                  (list x n y z))`;
+  const policy = `(let ((private-counter 0)) (fn (q options)
+    (set! private-counter (+ 1 private-counter))
+    (if (eq? private-counter 1) (second options)
+      (if (eq? private-counter 3) (head options) nil))))`;
+  crash(dir, `
+    const d = desk(dir, () => call('code', { source: ${JSON.stringify(source)} }));
+    await d.start('a', 'question', true);
+    await d.run('a');
+    d.answer('a', { step: 2, attempt: 0, action: 'handler', text: ${JSON.stringify(policy)} });
+    die();
+  `);
+  const requests = [];
+  const model = request => { requests.push(request); return call("finish", { text: "Checked" }); };
+  const d = desk(dir, model, null);
+  await d.step("a");
+  assert.equal(d.inspect("a").rows.at(-1).receipt.by, "wisp");
+  d.close();
+  const next = desk(dir, model, null);
+  await Promise.all(next.recover());
+  const wait = next.inspect("a").rows.at(-1);
+  assert.equal(wait.choice.question, "Two");
+  assert.equal(wait.state, "choice");
+  assert.equal(wait.choice.calls.length, 1);
+  assert.ok(wait.choice.policy.bytes > 0 && !("image" in wait.choice.policy));
+  assert.doesNotMatch(wait.choice.locals, /PRIVATE-COUNTER/);
+  const copy = desk(directory(t), model, null);
+  copy.restore("override", next.pack("a", 2));
+  assert.equal(copy.inspect("override").rows.at(-1).choice.policy, undefined);
+  copy.restore("b", next.pack("a", wait.step));
+  for (const [host, job, index, value] of [[next, "a", 1, "D"], [copy, "b", 0, "C"]]) {
+    host.answer(job, { ...wait, action: "choose", index });
+    await host.run(job);
+    const rows = host.inspect(job).rows;
+    assert.deepEqual(rows.filter(r => r.choice).map(r => r.receipt.by), ["wisp", "human", "wisp"]);
+    assert.equal(rows[4].receipt.text, `("B" 12 "${value}" "E")`);
+    assert.match(requests.at(-1).input.at(-1).output, /Wisp handler selected option 1 at desk choice #3/);
+    assert.doesNotMatch(JSON.stringify(requests.at(-1)), /private-counter/);
+    assert.equal(rows.at(-1).state, "review");
+    assert.throws(() => host.answer(job, { ...rows.at(-1), action: "handler", text: policy }), Conflict);
+  }
+  assert.equal(requests.length, 2);
+  next.close();
+  copy.close();
+});
+
+test("a failed handler cannot consume a choice, read files or grant another Jev call", async t => {
+  const source = '(choose "What?" "A" "B")';
+  let calls = 0;
+  const d = desk(directory(t), () => call("code", { source }), () => { calls++; throw Error(); });
+  await d.start("a", "test", true);
+  await d.run("a");
+  const current = () => d.inspect("a").rows.at(-1);
+  const handler = text => ({ ...current(), action: "handler", text });
+  for (const text of [" ", "é".repeat(1501)]) assert.throws(() => d.answer("a", handler(text)), Conflict);
+  for (const text of ['(fn (q xs) (lines "README.org" 1))', '(fn (q xs) "approve")',
+    '(fn (q xs) (send! :library (vector "policy" "pick" "C")))', '(fn (q xs) (choose "Q" "A" "B"))']) {
+    const install = handler(text);
+    d.answer("a", install);
+    assert.throws(() => d.answer("a", install), Conflict);
+    await d.run("a");
+    assert.equal(current().state, "choice");
+    assert.ok(current().choice.policy.error);
+    assert.equal(current().receipt, null);
+    assert.throws(() => d.answer("a", { ...install, action: "choose", index: 0 }), Conflict);
+  }
+  assert.equal(calls, 0);
+  d.answer("a", handler("(fn (q xs) nil)"));
+  await d.run("a");
+  assert.ok(current().choice.canAskJev);
+  d.answer("a", { ...current(), action: "jev", text: "" });
+  await d.run("a");
+  d.answer("a", { ...current(), action: "detach" });
+  assert.equal(current().choice.policy, undefined);
+  assert.throws(() => d.answer("a", { ...current(), action: "jev", text: "" }), Conflict);
+  assert.equal(calls, 1);
+  d.answer("a", handler("(fn (q xs) (head xs))"));
+  d.answer("a", { ...current(), action: "cancel" });
+  d.restore("fork", d.pack("a", current().step));
+  const fork = d.inspect("fork").rows.at(-1);
+  assert.equal(fork.state, "choice");
+  assert.equal(fork.choice.policy, undefined);
+  d.close();
+});
+
 test("a restored guest keeps its authority and remaining budgets", async () => {
   const ask = '(choose "Next?" "A" "B")';
   assert.match((await runCode(ask)).text, /No more human choices/);

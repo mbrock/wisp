@@ -83,16 +83,50 @@ Wasm and supplies that reply. A crash can repeat computation since the last
 checkpoint, including an uncommitted read. Before the first checkpoint the
 desk starts from the saved source. New reads see the current library.
 
-A read replaces the previous automatic checkpoint. Each `choose` keeps a
-fork point even after an answer. Only the author's programs can ask, up to
+A read replaces the previous automatic checkpoint. Each `choose` that
+reaches the desk keeps a fork point even after an answer. Only the
+author's programs can ask the desk, up to
 four times per program. The result is one of two or three distinct strings,
 each at most 64 UTF-8 bytes. Waiting doesn't spend the three-second budget;
 resuming doesn't reset it or the read limit. A compacted program must fit
 in a 2 MiB tape at each stop. A new `code` call starts with a clean sandbox.
 
+## Attach a Wisp handler
+
+Try the example with `fields`, `changes-1000` and `tak`. At the first
+choice, select **Wisp handler…** and run **Every other**:
+
+```lisp
+(let ((turn 0))
+  (fn (question options)
+    (set! turn (+ turn 1))
+    (when (eq? (mod turn 2) 1)
+      (head options))))
+```
+
+The closure picks the first option, then returns `nil` on the second
+question. Answer it yourself or ask Jev. On question three the closure
+remembers its counter and picks the first option again. Each decision
+in the transcript shows who answered. The policy ends with this program.
+Editing and running it again starts a new closure at the current choice.
+
+**Fork here** at a pass copies both suspended computations. Fork at an
+automatic pick to override it without the handler. The desk records the
+handler's next tape and its decision together. If the desk dies before
+that commit, it can rerun the handler from its preceding state without I/O.
+
+Unlike a [local handler](../../ENGINES.md#let-the-caller-decide), a desk
+handler runs in a separate import-free Wasm instance. It receives just the
+question and option strings, never the program's bindings. It has no tools,
+API keys, approval rights or permission to call Jev. Invalid answers and
+errors stop the handler and leave the question open. Limits: 3,000 UTF-8
+bytes of source, three seconds per turn and 2 MiB per handler tape. Sol
+gets the choice attribution, not the handler source. The transcript and
+downloaded investigation can contain the source, so keep secrets out of it.
+
 ## Give the same choice to Jev
 
-With `TYPESAFE_API_KEY` set on the server, **Ask Jev** offers a second
+With `TYPESAFE_API_KEY` set on the server, **Ask Jev** offers another
 handler for `choose`. Try three forks at the metric question. Give Jev
 “A command-line utility that starts and exits for each file” on one and
 “Cost of one more request in a running process” on another. Leave the

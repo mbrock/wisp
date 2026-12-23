@@ -62,6 +62,15 @@ article form { margin-top:18px; padding:12px; box-shadow:none }
 article form + .label { margin-top:20px }
 article .buttons .fine { flex-basis:100%; margin-top:4px }
 article form .fine { margin:0 0 12px }
+.choices { flex-basis:100%; margin-top:0; min-width:0 }
+.choices button { text-align:left }
+.handler ol { margin:6px 0 10px; padding-left:22px; font-size:14px; overflow-wrap:anywhere }
+.presets { display:flex; gap:6px; margin-bottom:5px; flex-wrap:wrap }
+.handler .presets button { margin:0; padding:5px 9px; font-size:13px }
+.presets [aria-pressed=true] { background:#e3eade; border-color:#58847a }
+.handler textarea { padding:12px; margin:4px 0 8px; min-height:146px; field-sizing:content; max-height:38vh; background:var(--ink); color:var(--paper); font:14px/1.55 ui-monospace,monospace; border-radius:4px }
+.handler textarea:focus { outline:2px solid #58847a; outline-offset:2px }
+.policy-note { margin:0 0 16px; padding:12px 16px 8px; background:#e7eae0; font-size:14px; border-left:3px solid #58847a; overflow-wrap:anywhere }
 .judgment { display:grid; gap:6px; margin:0 0 16px; font-size:14px; overflow-wrap:anywhere }
 .entry .judgment { margin-left:34px }
 .score { position:relative; display:flex; justify-content:space-between; gap:10px; background:#eef0e8; isolation:isolate; padding:4px 8px; font-variant-numeric:tabular-nums }

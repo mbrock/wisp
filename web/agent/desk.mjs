@@ -5,7 +5,7 @@ import { gzipSync, gunzipSync } from "node:zlib";
 import { drive } from "../drive.mjs";
 import { decision, inference, respond } from "./research.mjs";
 import { lookup } from "./library.mjs";
-import { chosen, runCode } from "./code.mjs";
+import { chosen, runCode, runPolicy } from "./code.mjs";
 import { askJev, judgment } from "./jev.mjs";
 
 const program = readFileSync(new URL("agent.wisp", import.meta.url), "utf8");
@@ -53,10 +53,11 @@ export function desk(directory, model = respond, judge = process.env.TYPESAFE_AP
   }
 
   function transition(row, state, receipt = null, guest = null) {
-    const { changes } = db.prepare(`UPDATE turns SET state=?, receipt=?, attempt=attempt+(? IN ('calling','judging')),
+    const bump = ["calling", "judging", "handling"].includes(state) || state === row.state;
+    const { changes } = db.prepare(`UPDATE turns SET state=?, receipt=?, attempt=attempt+?,
       request=CASE WHEN kind='code' THEN NULL ELSE coalesce(?, request) END
       WHERE job=? AND step=? AND state=? AND attempt=? AND receipt IS NULL`)
-      .run(state, receipt && JSON.stringify(receipt), state, guest && JSON.stringify(guest), row.job, row.step, row.state, row.attempt);
+      .run(state, receipt && JSON.stringify(receipt), Number(bump), guest && JSON.stringify(guest), row.job, row.step, row.state, row.attempt);
     if (!changes) throw new Conflict();
   }
 
@@ -67,7 +68,16 @@ export function desk(directory, model = respond, judge = process.env.TYPESAFE_AP
 
   async function step(job, signal = new AbortController().signal) {
     const row = head.get(job);
-    if (row.state === "judging") {
+    if (row.state === "handling") {
+      const guest = JSON.parse(row.request);
+      const { image, index, error } = await runPolicy(guest, signal);
+      if (signal.aborted) return false;
+      // Commit the new handler closure together with its answer. Until
+      // then we can safely rerun the isolated, I/O-free handler.
+      guest.policy = { source: guest.policy.source, image, error };
+      if (index === undefined) transition(row, "choice", null, guest);
+      else choose(row, guest, index, "wisp");
+    } else if (row.state === "judging") {
       const guest = JSON.parse(row.request);
       const { question, options, jev } = guest;
       const start = performance.now();
@@ -123,9 +133,10 @@ export function desk(directory, model = respond, judge = process.env.TYPESAFE_AP
         // automatic read, remains an immutable fork point in the journal.
         const commit = saved => {
           const waiting = !!saved.options;
+          const state = !waiting ? "ready" : saved.policy ? "handling" : "choice";
           const { changes } = db.prepare(`UPDATE turns SET request=?, kind=?, state=?
             WHERE job=? AND step=? AND kind='code' AND state='ready'`)
-            .run(JSON.stringify(saved), waiting ? "choice" : "code", waiting ? "choice" : "ready", job, row.step);
+            .run(JSON.stringify(saved), waiting ? "choice" : "code", state, job, row.step);
           if (!changes) throw new Conflict();
         };
         const author = db.prepare("SELECT ref FROM turns WHERE job=? AND step=?").get(job, row.ref).ref === 0;
@@ -158,8 +169,12 @@ export function desk(directory, model = respond, judge = process.env.TYPESAFE_AP
   function answer(job, { step, attempt, action, text, index }) {
     const row = head.get(job);
     if (!row || row.step !== step || row.attempt !== attempt) throw new Conflict();
-    if (action === "cancel" && [...waits, "judging", "calling", "uncertain", "ready"].includes(row.state) && row.kind !== "save") {
-      transition(row, "cancelled");
+    if (action === "cancel" && [...waits, "handling", "judging", "calling", "uncertain", "ready"].includes(row.state) && row.kind !== "save") {
+      // An interrupted handler hasn't passed. Don't carry its pre-answer
+      // state into a fork as though it had seen this question.
+      const guest = row.state === "handling" ? JSON.parse(row.request) : null;
+      if (guest) delete guest.policy;
+      transition(row, "cancelled", null, guest);
       active.get(job)?.controller.abort();
     } else if (action === "retry" && row.state === "uncertain") {
       transition(row, "ready");
@@ -167,9 +182,18 @@ export function desk(directory, model = respond, judge = process.env.TYPESAFE_AP
       db.prepare("UPDATE turns SET state=CASE WHEN receipt IS NULL THEN 'ready' ELSE 'received' END WHERE job=? AND step=?").run(job, step);
     } else if (row.state === "review" && action === "approve") {
       transition(row, "received", { action });
-    } else if (row.state === "choice" && action === "jev" && judge && !row.attempt) {
-      if (typeof text !== "string" || text.length > 500) throw new Conflict();
-      transition(row, "judging", null, { ...JSON.parse(row.request), jev: { guidance: text.trim() } });
+    } else if (row.state === "choice" && action === "handler") {
+      if (typeof text !== "string" || !text.trim() || Buffer.byteLength(text) > 3000) throw new Conflict();
+      transition(row, "handling", null, { ...JSON.parse(row.request), policy: { source: text.trim() } });
+    } else if (row.state === "choice" && action === "detach") {
+      const guest = JSON.parse(row.request);
+      if (!guest.policy) throw new Conflict();
+      delete guest.policy;
+      transition(row, "choice", null, guest);
+    } else if (row.state === "choice" && action === "jev" && judge) {
+      const guest = JSON.parse(row.request);
+      if (guest.jev || typeof text !== "string" || text.length > 500) throw new Conflict();
+      transition(row, "judging", null, { ...guest, jev: { guidance: text.trim() } });
     } else if (row.state === "choice" && action === "choose") {
       choose(row, JSON.parse(row.request), index, "human");
     } else if ((row.state === "ask" && action === "answer") ||
@@ -187,9 +211,11 @@ export function desk(directory, model = respond, judge = process.env.TYPESAFE_AP
     const { goal, view } = db.prepare("SELECT goal, view FROM turns WHERE job=? AND step=1").get(job);
     return { goal, codeMode: JSON.parse(view)[0] === 8, rows: rows.map(({ guest, ...row }) => {
       if (guest) {
-        const { image, question, options, locals, calls, jev } = JSON.parse(guest);
-        row.choice = { question, options, locals, calls, jev, canAskJev: !!judge && !row.attempt,
+        const { image, question, options, locals, calls, jev, policy } = JSON.parse(guest);
+        row.choice = { question, options, locals, calls, jev, canAskJev: !!judge && !jev,
           bytes: Buffer.byteLength(image, "base64") };
+        if (policy) row.choice.policy = { source: policy.source, error: policy.error,
+          bytes: policy.image ? Buffer.byteLength(policy.image, "base64") : 0 };
       }
       return { ...row, receipt: JSON.parse(row.receipt) };
     }) };
@@ -203,14 +229,17 @@ export function desk(directory, model = respond, judge = process.env.TYPESAFE_AP
       FROM turns WHERE job=? AND step<=? ORDER BY step`).all(job, step);
     const last = rows.at(-1);
     if (last?.step !== step || !waits.includes(last.kind)) throw new Conflict();
-    last.state = last.kind;
-    last.receipt = null;
     if (last.kind === "choice") {
       const guest = JSON.parse(last.guest);
+      // A fork can override an automatic pick. A handler that declined
+      // has already advanced to the next question and travels with the wait.
+      if (last.state === "handling" || JSON.parse(last.receipt)?.by === "wisp") delete guest.policy;
       delete guest.jev;
       last.guest = JSON.stringify(guest);
       last.attempt = 0;
     }
+    last.state = last.kind;
+    last.receipt = null;
     for (const row of rows) row.tape = Buffer.from(row.tape).toString("base64");
     return gzipSync(JSON.stringify({ format: "wisp-desk-1", rows }));
   }
@@ -240,7 +269,7 @@ export function desk(directory, model = respond, judge = process.env.TYPESAFE_AP
     },
     tape: (job, step) => db.prepare("SELECT tape FROM turns WHERE job=? AND step=?").get(job, step)?.tape,
     recover: () => db.prepare(`SELECT job FROM turns WHERE (job, step) IN
-      (SELECT job, max(step) FROM turns GROUP BY job) AND state IN ('ready','received')`)
+      (SELECT job, max(step) FROM turns GROUP BY job) AND state IN ('ready','received','handling')`)
       .all().map(({ job }) => run(job)),
     close: () => db.close(),
   };
