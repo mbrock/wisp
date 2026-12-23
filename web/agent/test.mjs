@@ -4,8 +4,9 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { Worker } from "node:worker_threads";
 import { tapeReader } from "../press/fork.mjs";
-import { runCode } from "./code.mjs";
+import { chosen, runCode } from "./code.mjs";
 import { Conflict, desk } from "./desk.mjs";
 import { decision, inference } from "./research.mjs";
 
@@ -229,4 +230,104 @@ test("Code Mode recovers a pending program, returns only its value and survives 
   assert.deepEqual(requests.at(-1).tools.map(t => t.name), ["finish", "code", "ask"]);
   assert.equal(d.inspect("a").rows.at(-1).state, "review");
   d.close();
+});
+
+test("a kill between committing a read and delivering it needs neither earlier read again", async t => {
+  const dir = directory(t);
+  crash(dir, `
+    import { Worker } from 'node:worker_threads';
+    const send = Worker.prototype.postMessage;
+    let replies = 0;
+    Worker.prototype.postMessage = function (bytes) {
+      if (++replies === 2) die();
+      return send.call(this, bytes);
+    };
+    const source = '(let* ((a (medians (samples "changes-1000" "vm"))) (b (medians (samples "changes-1000" "deno")))) (list a b))';
+    const d = desk(dir, () => call('code', { source }));
+    await d.start('a', 'compare', true);
+    await d.run('a');
+  `);
+  const send = t.mock.method(Worker.prototype, "postMessage");
+  const requests = [];
+  const d = desk(dir, request => { requests.push(request); return call("finish", { text: "Checked" }); });
+  await Promise.all(d.recover());
+  assert.equal(send.mock.callCount(), 0);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].input.at(-1).output, "((2595699 87664) (17931260 2755))");
+  assert.equal(d.inspect("a").rows[1].receipt.calls.length, 2);
+  d.close();
+});
+
+test("a choice travels with its closure, forks after answering, and returns once to the model", async t => {
+  const source = `(let* ((n (length (samples "tak" "vm"))) (f (fn (x) (+ n x)))
+                        (first (choose "Where?" "Here" "There"))
+                        (m (length (samples "fields" "lua")))
+                        (last (choose "When?" "Now" "Later")))
+                   (list first last (call f m)))`;
+  const requests = [];
+  const model = request => {
+    requests.push(request);
+    return requests.length === 1 ? call("code", { source }) : call("finish", { text: "Checked" });
+  };
+  const dir = directory(t), d = desk(dir, model);
+  await d.start("a", "choose", true);
+  await d.run("a");
+  assert.equal(requests[0].model, "gpt-6.2-sol");
+  const wait = d.inspect("a").rows.at(-1);
+  assert.equal(wait.state, "choice");
+  assert.match(wait.choice.locals, /N = 12/);
+  assert.equal(wait.choice.calls.length, 1);
+  assert.ok(wait.choice.bytes > 0 && !('image' in wait.choice));
+  const pick = { ...wait, action: "choose", index: 0 };
+  for (const index of [-1, 2, "1", 0.5]) assert.throws(() => d.answer("a", { ...pick, index }), Conflict);
+  d.answer("a", pick);
+  assert.throws(() => d.answer("a", pick), Conflict);
+  d.close();
+  const resumed = desk(dir, model);
+  await Promise.all(resumed.recover());
+  const second = resumed.inspect("a").rows.at(-1);
+  assert.equal(second.choice.question, "When?");
+  assert.match(second.choice.locals, /FIRST = "Here"/);
+  assert.equal(second.choice.calls.length, 1);
+  assert.throws(() => resumed.answer("a", pick), Conflict);
+  const copy = desk(directory(t), model);
+  copy.restore("b", resumed.pack("a", wait.step));
+  assert.deepEqual(copy.inspect("b").rows.at(-1), wait);
+  copy.answer("b", { ...pick, index: 1 });
+  await copy.run("b");
+  assert.equal(requests.length, 1);
+  for (const [desk, job, index, output] of [[resumed, "a", 0, '("Here" "Now" 24)'], [copy, "b", 1, '("There" "Later" 24)']]) {
+    desk.answer(job, { ...second, action: "choose", index });
+    await desk.run(job);
+    const input = requests.at(-1).input;
+    assert.equal(input.length, 3);
+    assert.equal(input.at(-1).output, output);
+    assert.equal(desk.inspect(job).rows.at(-1).state, "review");
+  }
+  assert.equal(requests.length, 3);
+  copy.restore("c", resumed.pack("a", second.step));
+  copy.answer("c", { ...second, action: "cancel" });
+  assert.throws(() => copy.answer("c", { ...second, action: "choose", index: 0 }), Conflict);
+  copy.close();
+  resumed.close();
+});
+
+test("a restored guest keeps its authority and remaining budgets", async () => {
+  const ask = '(choose "Next?" "A" "B")';
+  assert.match((await runCode(ask)).text, /No more human choices/);
+  const run = (source, saved) => runCode(source, undefined, { canChoose: true, saved });
+  assert.match((await run('(choose "Next?" "A" "A")')).text, /distinct/);
+  assert.match((await run(`(let* ((x (string-repeat "x" 2100000)) (y ${ask})) (list x y))`)).text, /2 MiB/);
+  let wait = await run(`${ask} `.repeat(5));
+  for (let i = 0; i < 4; i++) {
+    const saved = chosen(wait, 0);
+    wait = await run(null, saved);
+    if (i < 3) assert.ok(wait.remaining < saved.remaining);
+  }
+  assert.match(wait.text, /No more human choices/);
+  const full = await run(`(defun more (n) (when (< 0 n) (samples "tak" "vm") (more (- n 1))))
+    (more 31) ${ask} (more 2)`);
+  const result = await run(null, chosen(full, 1));
+  assert.match(result.text, /32 reads/);
+  assert.equal(result.calls.length, 1);
 });

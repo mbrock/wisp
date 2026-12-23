@@ -128,21 +128,24 @@ function entry(row, rows) {
   const details = node("details", "", scout ? "entry scout" : "entry");
   const title = node("summary");
   const args = receipt?.args || {};
-  const count = receipt?.calls?.length;
+  const calls = row.choice?.calls ?? receipt?.calls;
+  const count = calls?.length;
   const label = { code: "Wisp program", read: `Read ${args.file}:${args.line}`, search: `Search “${args.query}”`,
     ask: "Question for you", delegate: "Consult a scout", finish: scout ? "Scout report" : "Draft brief",
+    choose: `You chose “${receipt?.text}”`,
     approve: "You approved", answer: "Your answer", revise: "Your revision request", saved: "Saved brief" }[receipt?.action]
     || { read: "Source excerpt", search: "Search results", model: "Model request", ask: "Awaiting answer",
-      code: !receipt ? "Run in sandbox" : `${receipt.failed ? "Error" : "Result"} · ${count} read${count === 1 ? "" : "s"}`,
-      review: "Review", save: "Save brief", done: "Completed" }[kind];
+      code: !receipt ? "Run in sandbox" : `${receipt.failed ? "Error" : "Result"} · ${count} ${rows[step - 2]?.choice ? "new " : ""}read${count === 1 ? "" : "s"}`,
+      choice: "Program suspended", review: "Review", save: "Save brief", done: "Completed" }[kind];
   title.append(node("span", pad(step), "meta"), node("span", (scout ? "Scout · " : "") + label));
   details.append(title);
-  const text = receipt?.text || args.source || args.question || args.text;
+  const text = row.choice?.question || receipt?.text || args.source || args.question || args.text;
   if (text) details.append(node(receipt?.action === "result" || args.source ? "pre" : "p", text));
+  if (row.choice?.locals) details.append(node("pre", row.choice.locals.trimEnd()));
   if (count) {
     const reads = node("details", "", "reads");
     reads.append(node("summary", "Library reads"));
-    for (const call of receipt.calls) {
+    for (const call of calls) {
       reads.append(node("div", call.request.join(" · ")), node("div", `${call.rows} rows · ${call.bytes} bytes`, "meta"));
     }
     details.append(reads);
@@ -152,17 +155,48 @@ function entry(row, rows) {
   const controls = node("div", "", "buttons");
   const output = node("pre");
   output.hidden = true;
-  controls.append(button("Inspect in Wasm", () => inspect(row, output)),
-    button("Get tape", async () => download(`step-${step}.tape`, await (await api(`tape/${step}`)).blob())));
-  if (["review", "ask"].includes(kind) && row.state !== kind) controls.append(...forkButtons(row));
+  controls.append(button(row.choice ? "Inspect agent in Wasm" : "Inspect in Wasm", () => inspect(row, output)),
+    button(row.choice ? "Get agent tape" : "Get tape", async () => download(`step-${step}.tape`, await (await api(`tape/${step}`)).blob())));
+  if (["review", "ask", "choice"].includes(kind) && row.state !== kind) controls.append(...forkButtons(row));
   details.append(controls, output);
   return details;
 }
 
+// Sol often compares measurements in tables. Keep all model text inert.
+function brief(copy, text) {
+  function inline(parent, line) {
+    for (const part of line.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/)) {
+      if (/^`.+`$/.test(part)) parent.append(node("code", part.slice(1, -1)));
+      else if (/^\*\*.+\*\*$/.test(part)) parent.append(node("strong", part.slice(2, -2)));
+      else parent.append(part);
+    }
+  }
+  for (const paragraph of text.split(/\n\n+/)) {
+    const lines = paragraph.split("\n");
+    if (lines.every(line => /^\|.*\|$/.test(line)) && /^\|(?: *:?-+:? *\|)+$/.test(lines[1])) {
+      const table = node("table");
+      for (const [i, line] of lines.entries()) {
+        if (i === 1) continue;
+        const row = table.insertRow();
+        for (const field of line.slice(1, -1).split("|")) {
+          const cell = node(i === 0 ? "th" : "td");
+          inline(cell, field.trim());
+          row.append(cell);
+        }
+      }
+      copy.append(table);
+    } else {
+      const p = node("p");
+      inline(p, paragraph);
+      copy.append(p);
+    }
+  }
+}
+
 function showPaper(rows) {
   const current = rows.at(-1), { step, state, attempt, ref } = current;
-  const answer = async (action, text) => {
-    await api("answer", { step, attempt, action, text });
+  const answer = async (action, text, index) => {
+    await api("answer", { step, attempt, action, text, index });
     await refresh();
   };
   const article = node("article"), label = node("div", "", "label"), copy = node("div", "", "copy");
@@ -186,7 +220,7 @@ function showPaper(rows) {
     controls.hidden = true;
     if (revision) input.focus();
   };
-  const status = { review: "Ready for review", ask: "Waiting for you", uncertain: "Unconfirmed call",
+  const status = { review: "Ready for review", ask: "Waiting for you", choice: "Program suspended", uncertain: "Unconfirmed call",
     cancelled: "Stopped", done: "Saved", paused: "Worker paused" }[state];
   const saving = current.kind === "save" || current.receipt?.action === "approve";
   $("status").textContent = status ?? (saving ? "Saving" : "Researching");
@@ -195,11 +229,19 @@ function showPaper(rows) {
     label.textContent = state === "done" ? "Saved to this desk" : saving ? "Saving your brief" :
       `Draft ${rows.filter(r => r.kind === "review").length} · For your review`;
     const text = state === "done" ? source.text : source.args.text;
-    for (const [i, part] of text.split("`").entries()) copy.append(i % 2 ? node("code", part) : part);
+    brief(copy, text);
     if (state === "review") {
       controls.append(button("Approve & save", () => answer("approve"), "primary"));
       if (current.remaining) controls.append(button("Request revision", () => showForm(true), ""));
     } else if (state === "done") controls.append(button("Download brief", () => download("brief.txt", new Blob([text])), "primary"));
+  } else if (state === "choice") {
+    const { question, options, locals, bytes } = current.choice;
+    label.textContent = `Inside the Wisp program · ${bytes.toLocaleString()} bytes saved`;
+    copy.textContent = question;
+    for (const [index, option] of options.entries())
+      controls.append(button(option, () => answer("choose", undefined, index), "primary"));
+    article.append(node("p", "Pick a value to resume, or fork here to try another path.", "fine"));
+    if (locals) article.append(node("div", "Local bindings at choose", "label"), node("pre", locals.trimEnd()));
   } else if (state === "ask") {
     label.textContent = "A question from the agent";
     copy.textContent = source.args.question;
@@ -220,12 +262,12 @@ function showPaper(rows) {
     copy.textContent = (current.kind === "model" && source?.args.question)
       || "Checking the library. You can close this tab and come back to the same link.";
   }
-  if (["ask", "review"].includes(state)) tools.append(...forkButtons(current));
-  if (["ask", "review", "calling", "uncertain"].includes(state) || (current.kind === "code" && state === "ready"))
+  if (["ask", "review", "choice"].includes(state)) tools.append(...forkButtons(current));
+  if (["ask", "review", "choice", "calling", "uncertain"].includes(state) || (current.kind === "code" && state === "ready"))
     tools.append(button("Stop inquiry", () => answer("cancel")));
   const program = rows.findLast(r => r.receipt?.action === "code");
   if (program) {
-    const result = rows[program.step]?.receipt;
+    const result = rows.find(r => r.kind === "code" && r.ref === program.step)?.receipt;
     const section = node("section", "", "program");
     section.append(node("div", `Wisp program · Step ${pad(program.step)}`, "label"), node("pre", program.receipt.args.source));
     if (result) section.append(node("div", result.failed ? "Sandbox error" : "Returned to the model", "label"), node("pre", result.text));
@@ -261,7 +303,7 @@ async function refresh() {
     for (const row of rows.slice(log.childElementCount)) log.append(entry(row, rows));
     if (follow) log.scrollTop = log.scrollHeight;
     const calls = rows.reduce((n, r) => n + r.attempt, 0);
-    const reads = rows.reduce((n, r) => n + (r.receipt?.calls?.length ?? 0), 0);
+    const reads = rows.reduce((n, r) => n + (r.choice?.calls.length ?? r.receipt?.calls?.length ?? 0), 0);
     $("metrics").textContent = `${rows.length} checkpoint${rows.length === 1 ? "" : "s"} · ${calls} model call${calls === 1 ? "" : "s"}` +
       (codeMode ? ` · ${reads} read${reads === 1 ? "" : "s"}` : "");
     showPaper(rows);

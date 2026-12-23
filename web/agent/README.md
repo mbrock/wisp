@@ -20,7 +20,7 @@ local note. A model can get the mechanism or the line numbers wrong.
 
 ## Code Mode: one program can make many reads
 
-Choose the Wisp vs V8 example to enable **Code Mode**, then start the
+Choose either Wisp vs V8 example to enable **Code Mode**, then start the
 inquiry. Instead of asking the model to pick each search or file read, the
 desk asks it for Wisp source. The program can use the result of one read to
 choose the next. Expand **Wisp program** and **Result → Library reads** in
@@ -54,11 +54,41 @@ gets 3 seconds, 4,000 bytes of source, 32 reads of up to 64 KiB each and
 corrected one if it has decisions left. The sandbox limits access, not
 accuracy: check the returned numbers against the draft before approval.
 
-The durable unit is **one whole program**. Its source is committed before
-execution. A crash before the result receipt reruns that read-only program
-from the beginning against the current library. Once recorded, its value
-and read log survive restart or a fork without running it again. A fork
-carries the mode and history, not a live sandbox or its definitions.
+## Fork a calculation before it returns
+
+Try the first example. The model can write a program like this:
+
+```lisp
+(let* ((wisp (medians (samples "changes-1000" "vm")))
+       (v8 (medians (samples "changes-1000" "deno")))
+       (metric (choose "Which metric?" "Fresh process" "One extra job"))
+       (fresh (string-equal? metric "Fresh process")))
+  (list metric (if fresh (head wisp) (second wisp))
+               (if fresh (head v8) (second v8))))
+```
+
+At `choose`, both medians are already in memory. The worker exits. The
+desk shows a bounded preview of the local variables. **Fork here**, pick
+one metric, then go back to the original link and pick the other. The
+same calculation gives opposite winners. In nanoseconds, Wisp beats V8
+2,595,699 to 17,931,260 for a fresh process. V8 wins 2,755 to 87,664 for
+one extra job. Neither branch needs another read. Each sends its own
+return value to the model for a brief.
+
+The agent waits on one `code` call throughout. The sandbox saves the
+program's continuation and key counter in a separate Wisp tape at each
+library request. SQLite commits the tape and exact reply together **before**
+the worker receives it. Recovery loads the latest tape into fresh import-free
+Wasm and supplies that reply. A crash can repeat computation since the last
+checkpoint, including an uncommitted read. Before the first checkpoint the
+desk starts from the saved source. New reads see the current library.
+
+A read replaces the previous automatic checkpoint. Each `choose` keeps a
+fork point even after an answer. Only the author's programs can ask, up to
+four times per program. The result is one of two or three distinct strings,
+each at most 64 UTF-8 bytes. Waiting doesn't spend the three-second budget;
+resuming doesn't reset it or the read limit. A compacted program must fit
+in a 2 MiB tape at each stop. A new `code` call starts with a clean sandbox.
 
 ## A tape holds control, a journal holds evidence
 
@@ -78,16 +108,17 @@ lock, so a second server cannot mistake a running request for a crash.
 | Last durable state | After a restart |
 | --- | --- |
 | Ready | Dispatch the pending operation. Unrecorded reads see the current library. |
+| Program read committed | Resume inside the sandbox with the recorded rows. |
 | Calling, no usable receipt | Wait for an explicit retry or stop. The provider may already have charged for the call. |
 | Receipt recorded | Deliver the receipt to the pending claim. No second model or tool call. |
-| Question or review | Accept one answer for this step. Late or competing decisions get HTTP 409. |
+| Question, program choice or review | Accept one answer for this step. Late or competing decisions get HTTP 409. |
 | Approved | Check the draft reference and commit the local note as the save receipt itself. |
 | Worker failed | Keep the checkpoint and any receipt. Fix the worker and choose Resume. |
 | Done or cancelled | No further dispatch. Cancellation cannot recall a sent request. |
 
 The [model adapter](research.mjs) sends the question, selected source
-excerpts, previous calls and replies to OpenAI's Responses API with
-`store: false`. Only allowlisted files are readable. There is no shell,
+excerpts, previous calls and replies to GPT-6.2 Sol via OpenAI's Responses
+API with `store: false`. Only allowlisted files are readable. There is no shell,
 arbitrary network tool, or model-controlled write. The author gets eight
 decisions, one optional scout gets four, and two revisions get up to three
 each. The last decision in each budget must finish. A retry can add a
@@ -95,9 +126,10 @@ charge. Forks have independent remaining budgets. There is no global cap.
 
 ## Move a wait, or inspect one turn
 
-**Download agent** at a question or review saves a gzip bundle of the tapes
-and receipt history up to that wait, excluding its answer. Even after saving
-the brief, expand a past review to fork there. On another trusted checkout
+**Download agent** at a question, program choice or review saves a gzip
+bundle of the agent tapes, suspended programs and receipt history up to
+that wait, excluding its answer. Even after saving the brief, expand a past
+choice or review to fork there. On another trusted checkout
 of the same build, with the key configured, start a separate desk:
 
 ```sh
@@ -115,7 +147,8 @@ Use persistent storage for long waits. There is no retention policy.
 **Inspect in Wasm** evaluates `task-view` on a private copy of an actual
 native checkpoint. At review it tries approval and, when available, revision
 in separate copies and stops at the next operation. **Get tape** downloads
-just that heap. Inspect it from the root with a fresh output filename:
+just that heap. Neither operation loads model-generated code into the agent.
+Inspect the agent from the root with a fresh output filename:
 
 ```sh
 echo "(map #'task-view (deck-tasks *desk*))" | core/zig-out/bin/wisp drive step-8.tape inspected.tape

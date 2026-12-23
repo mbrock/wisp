@@ -37,7 +37,8 @@ Run [[file:web/agent/README.md][Fieldwork]] with =make agent= and =OPENAI_API_KE
 Wisp with a durable Lisp agent. Fork a question, inspect the waiting
 processes in WebAssembly, or move a draft to another host for review.
 Choose Code Mode to let the model write Wisp programs that search the
-source and analyze benchmark samples in a read-only sandbox.
+source and analyze benchmark samples in a read-only sandbox. Fork a
+program at =choose= to try two answers with the same local variables.
 
 Try [[file:web/town/README.md][Wisp Town]] with =make town=. Give two people separate links to
 the picture and ink desks of one edition. Restart the server between

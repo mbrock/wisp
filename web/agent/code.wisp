@@ -4,6 +4,9 @@
   (defun lines (file start) (send! :library (vector "lines" file (print-to-string start))))
   (defun samples (job engine) (send! :library (vector "samples" job engine)))
 
+  (defmacro choose (question &rest options)
+    `(third (head (send! :library (vector (env) "choose" ,question ,@options)))))
+
   (defun take (n xs)
     (when (and xs (< 0 n)) (cons (head xs) (take (- n 1) (tail xs)))))
 

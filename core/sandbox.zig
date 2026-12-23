@@ -21,6 +21,8 @@ var output: [8192]u8 = undefined;
 var used: usize = 0;
 var prefix: usize = 0;
 var pending: u32 = Wisp.nil;
+var scope: u32 = Wisp.nil;
+var image: [2 << 20]u8 = undefined;
 
 pub fn nextKey() Key {
     serial += 1;
@@ -128,7 +130,11 @@ fn effectResult(word: u32, mode: Mode) !Status {
     if (reply.len != 2 or Wisp.tagOf(reply[0]) != .v32 or Wisp.tagOf(reply[1]) != .fun) return error.BadReply;
     const request = try heap.v32view(reply[0]);
     const picture = mode == .play and request.len > 0 and Wisp.tagOf(request[0]) == .v32;
-    const fields = if (picture) request[1..] else request;
+    // CHOOSE includes the lexical environment at the call site. Like the
+    // picture above, this is data for display, never authority for the host.
+    const scoped = mode == .code and request.len > 0 and (request[0] == Wisp.nil or Wisp.tagOf(request[0]) == .duo);
+    scope = if (scoped) request[0] else Wisp.nil;
+    const fields = if (picture or scoped) request[1..] else request;
     if (fields.len < 2 or fields.len > 5) return error.BadQuestion;
     if (picture) try paint(request[0]);
     var writer = std.Io.Writer.fixed(output[prefix..]);
@@ -141,7 +147,6 @@ fn effectResult(word: u32, mode: Mode) !Status {
         try writer.writeAll(text);
     }
     used = prefix + writer.end;
-    // No evaluation or collection between this return and deliver().
     pending = reply[1];
     if (mode == .code) return .tool;
     return if (picture) .picture else .question;
@@ -181,11 +186,56 @@ export fn answer(index: u32) Status {
     return deliver(index, .play);
 }
 
+// Render a bounded preview here, before compaction. No guest pointers or
+// executable guest image are passed to the browser's trusted inspector.
+export fn locals() usize {
+    var writer = std.Io.Writer.fixed(&output);
+    var env = scope;
+    for (0..16) |_| {
+        if (env == Wisp.nil) break;
+        const pair = heap.row(.duo, env) catch break;
+        const bindings = heap.v32view(pair.car) catch break;
+        var i: usize = 0;
+        while (i + 1 < bindings.len) : (i += 2) {
+            const name = heap.symstrslice(bindings[i]) catch continue;
+            writer.print("{s} = ", .{name}) catch return writer.end;
+            var preview = std.Io.Writer.fixed(writer.buffer[writer.end..][0..@min(240, writer.buffer.len - writer.end)]);
+            Sexp.dump(&heap, &preview, bindings[i + 1]) catch {
+                writer.writeAll("<large value>\n") catch return writer.end;
+                continue;
+            };
+            writer.end += preview.end;
+            writer.writeByte('\n') catch return writer.end;
+        }
+        env = pair.cdr;
+    }
+    return writer.end;
+}
+
+// Pin zero is reserved for the sandbox between effects. Normal pins start
+// at one. Both live delivery and restoration consume the same saved state.
+export fn checkpoint() ?[*]const u8 {
+    if (pending == Wisp.nil) return null;
+    const state = heap.newv32(&.{ pending, @intCast(serial >> 24), @intCast(serial & 0xffffff) }) catch return null;
+    heap.pins.put(orb, 0, state) catch return null;
+    pending = Wisp.nil;
+    scope = Wisp.nil;
+    @import("tidy.zig").gc(&heap, &.{}) catch return null;
+    used = Tape.writeToMemory(&heap, &image) catch return null;
+    return &image;
+}
+
 // Read-only tools return triples in reverse row order. A field is a
 // nonnegative fixnum or a high-bit length followed by literal UTF-8.
 // File contents never pass through the reader or become expressions.
 export fn supply(ptr: [*]u8, len: usize) Status {
     defer orb.free(ptr[0..len]);
+    const state = heap.pins.get(0) orelse return .invalid;
+    const words = heap.v32view(state) catch return .invalid;
+    if (words.len != 3 or Wisp.tagOf(words[0]) != .fun or words[1] >= 1 << 24 or words[2] >= 1 << 24) return .invalid;
+    pending = words[0];
+    serial = (@as(u48, words[1]) << 24) | words[2];
+    _ = heap.pins.swapRemove(0);
     var reader = std.Io.Reader.fixed(ptr[0..len]);
     var rows = Wisp.nil;
     while (reader.seek < len) {

@@ -5,11 +5,12 @@ import { gzipSync, gunzipSync } from "node:zlib";
 import { drive } from "../drive.mjs";
 import { decision, inference, respond } from "./research.mjs";
 import { lookup } from "./library.mjs";
-import { runCode } from "./code.mjs";
+import { chosen, runCode } from "./code.mjs";
 
 const program = readFileSync(new URL("agent.wisp", import.meta.url), "utf8");
 const boot = codeMode => `(do (set-symbol-function! 'print (fn (x &optional stream) x))\n${program}\n(open-desk ${codeMode ? "t" : "nil"}))`;
 const operations = ["done", "model", "search", "read", "ask", "review", "save", "code", "model"];
+const waits = ["ask", "review", "choice"];
 export class Conflict extends Error {}
 
 export function desk(directory, model = respond) {
@@ -50,7 +51,8 @@ export function desk(directory, model = respond) {
   }
 
   function transition(row, state, receipt = null) {
-    const { changes } = db.prepare(`UPDATE turns SET state=?, receipt=?, attempt=attempt+(?='calling')
+    const { changes } = db.prepare(`UPDATE turns SET state=?, receipt=?, attempt=attempt+(?='calling'),
+      request=CASE WHEN kind='code' THEN NULL ELSE request END
       WHERE job=? AND step=? AND state=? AND attempt=? AND receipt IS NULL`)
       .run(state, receipt && JSON.stringify(receipt), state, row.job, row.step, row.state, row.attempt);
     if (!changes) throw new Conflict();
@@ -58,7 +60,14 @@ export function desk(directory, model = respond) {
 
   async function step(job, signal = new AbortController().signal) {
     const row = head.get(job);
-    if (row.state === "received") {
+    if (row.state === "received" && row.kind === "choice") {
+      // The native desk is still waiting on the original code call. Only
+      // its guest advances, with a fresh step number for the next wait.
+      const saved = chosen(JSON.parse(row.request), JSON.parse(row.receipt).index);
+      db.prepare(`INSERT INTO turns(job, step, goal, kind, ref, state, view, tape, pid, request)
+        VALUES (?, ?, ?, 'code', ?, 'ready', ?, ?, ?, ?)`).run(job, row.step + 1,
+          row.goal, row.ref, row.view, row.tape, row.pid, JSON.stringify(saved));
+    } else if (row.state === "received") {
       await checkpoint(job, row.goal, row);
     } else if (row.state !== "ready") {
       return false;
@@ -87,9 +96,20 @@ export function desk(directory, model = respond) {
           throw new Error("Missing approval");
         transition(row, "received", { action: "saved", text: call.args.text });
       } else if (row.kind === "code" && call.action === "code") {
-        const result = await runCode(call.args.source, signal);
+        // Keep only the most recent read checkpoint. A choice, unlike an
+        // automatic read, remains an immutable fork point in the journal.
+        const commit = saved => {
+          const waiting = !!saved.options;
+          const { changes } = db.prepare(`UPDATE turns SET request=?, kind=?, state=?
+            WHERE job=? AND step=? AND kind='code' AND state='ready'`)
+            .run(JSON.stringify(saved), waiting ? "choice" : "code", waiting ? "choice" : "ready", job, row.step);
+          if (!changes) throw new Conflict();
+        };
+        const author = db.prepare("SELECT ref FROM turns WHERE job=? AND step=?").get(job, row.ref).ref === 0;
+        const result = await runCode(call.args.source, signal, { saved: JSON.parse(row.request), commit, canChoose: author });
         if (signal.aborted) return false;
-        transition(row, "received", result);
+        if (result.options) commit(result);
+        else transition(row, "received", result);
       } else {
         if (row.kind !== call.action || !["search", "read"].includes(row.kind)) throw new Error("Wrong tool");
         transition(row, "received", { action: "result", text: lookup(call) });
@@ -112,10 +132,10 @@ export function desk(directory, model = respond) {
     return done;
   }
 
-  function answer(job, { step, attempt, action, text }) {
+  function answer(job, { step, attempt, action, text, index }) {
     const row = head.get(job);
     if (!row || row.step !== step || row.attempt !== attempt) throw new Conflict();
-    if (action === "cancel" && ["ask", "review", "calling", "uncertain", "ready"].includes(row.state) && row.kind !== "save") {
+    if (action === "cancel" && [...waits, "calling", "uncertain", "ready"].includes(row.state) && row.kind !== "save") {
       transition(row, "cancelled");
       active.get(job)?.controller.abort();
     } else if (action === "retry" && row.state === "uncertain") {
@@ -124,6 +144,10 @@ export function desk(directory, model = respond) {
       db.prepare("UPDATE turns SET state=CASE WHEN receipt IS NULL THEN 'ready' ELSE 'received' END WHERE job=? AND step=?").run(job, step);
     } else if (row.state === "review" && action === "approve") {
       transition(row, "received", { action });
+    } else if (row.state === "choice" && action === "choose") {
+      const { options } = JSON.parse(row.request);
+      if (!Number.isInteger(index) || index < 0 || index >= options.length) throw new Conflict();
+      transition(row, "received", { action, index, text: options[index] });
     } else if ((row.state === "ask" && action === "answer") ||
                (row.state === "review" && action === "revise" && JSON.parse(row.view)[2])) {
       if (typeof text !== "string" || !text.trim() || text.length > 2000) throw new Conflict();
@@ -133,19 +157,27 @@ export function desk(directory, model = respond) {
 
   function inspect(job) {
     const rows = db.prepare(`SELECT step, kind, ref, state, attempt, pid, length(tape) AS bytes, receipt,
+      CASE WHEN kind='choice' THEN request END AS guest,
       json_extract(view, '$[2]') AS remaining FROM turns WHERE job=? ORDER BY step`).all(job);
     if (!rows.length) return null;
     const { goal, view } = db.prepare("SELECT goal, view FROM turns WHERE job=? AND step=1").get(job);
-    return { goal, codeMode: JSON.parse(view)[0] === 8, rows: rows.map(row => ({ ...row, receipt: JSON.parse(row.receipt) })) };
+    return { goal, codeMode: JSON.parse(view)[0] === 8, rows: rows.map(({ guest, ...row }) => {
+      if (guest) {
+        const { image, question, options, locals, calls } = JSON.parse(guest);
+        row.choice = { question, options, locals, calls, bytes: Buffer.byteLength(image, "base64") };
+      }
+      return { ...row, receipt: JSON.parse(row.receipt) };
+    }) };
   }
 
   // Only human waits can be fork points. Never copy an in-flight call, a
   // pending write or the answer the original received after this point.
   function pack(job, step) {
-    const rows = db.prepare(`SELECT step, goal, kind, ref, state, attempt, view, tape, pid, receipt
+    const rows = db.prepare(`SELECT step, goal, kind, ref, state, attempt, view, tape, pid, receipt,
+      CASE WHEN kind='choice' THEN request END AS guest
       FROM turns WHERE job=? AND step<=? ORDER BY step`).all(job, step);
     const last = rows.at(-1);
-    if (last?.step !== step || !["ask", "review"].includes(last.kind)) throw new Conflict();
+    if (last?.step !== step || !waits.includes(last.kind)) throw new Conflict();
     last.state = last.kind;
     last.receipt = null;
     for (const row of rows) row.tape = Buffer.from(row.tape).toString("base64");
@@ -155,13 +187,13 @@ export function desk(directory, model = respond) {
   // Trusted images only. The HTTP interface accepts a job and step, never bytes.
   function restore(job, bytes) {
     const { format, rows } = JSON.parse(gunzipSync(bytes));
-    if (format !== "wisp-desk-1" || !["ask", "review"].includes(rows.at(-1).state)) throw new Conflict();
-    const insert = db.prepare(`INSERT INTO turns(job, step, goal, kind, ref, state, attempt, view, tape, pid, receipt)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    if (format !== "wisp-desk-1" || !waits.includes(rows.at(-1).state)) throw new Conflict();
+    const insert = db.prepare(`INSERT INTO turns(job, step, goal, kind, ref, state, attempt, view, tape, pid, receipt, request)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     db.exec("BEGIN");
     try {
       for (const row of rows) insert.run(job, row.step, row.goal, row.kind, row.ref, row.state,
-        row.attempt, row.view, Buffer.from(row.tape, "base64"), row.pid, row.receipt);
+        row.attempt, row.view, Buffer.from(row.tape, "base64"), row.pid, row.receipt, row.guest ?? null);
       db.exec("COMMIT");
     } catch (error) {
       db.exec("ROLLBACK");

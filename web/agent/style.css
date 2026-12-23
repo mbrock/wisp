@@ -32,6 +32,9 @@ button { border:1px solid #b4c0b7; color:var(--ink); padding:9px 15px; backgroun
 button:hover { background:#e3eade }
 button.primary { background:var(--ink); border-color:transparent; color:white; padding:11px 18px }
 button.primary:hover { background:#285c55 }
+article button { overflow-wrap:anywhere; max-width:100% }
+article .fine { margin:12px 0 20px }
+article pre { margin:6px 0 0; border-radius:4px; max-height:160px; font-size:14px }
 button:disabled { opacity:.6; cursor:wait }
 #examples,#recent { margin-top:12px }
 #examples button,#recent a { border:0; display:block; padding:14px 0; font-size:15px; font-weight:400; text-align:left; border-radius:0; border-top:1px solid var(--line); width:100%; overflow-wrap:anywhere }
@@ -46,6 +49,10 @@ article { padding:clamp(22px,3.2vw,40px); border-top:3px solid var(--ink) }
 article .label { color:var(--accent) }
 .copy { font-size:clamp(18px,1.6vw,21px); line-height:1.5; margin:16px 0 24px }
 .copy,.entry p,pre { white-space:pre-wrap; overflow-wrap:anywhere }
+.copy table { display:block; overflow-x:auto; overflow-wrap:normal; border-collapse:collapse; font:14px/1.45 system-ui,sans-serif; font-variant-numeric:tabular-nums }
+.copy th,.copy td { padding:8px 4px; border-bottom:1px solid var(--line); text-align:right }
+.copy th:first-child,.copy td:first-child { text-align:left }
+.copy tbody { display:table; width:100% }
 code { font: .85em ui-monospace,monospace; background:#eff1e8; padding:1px 3px }
 .buttons { gap:8px; margin-top:14px }
 .small { padding:4px 0; border:none; font-weight:500; color:var(--muted); font-size:13px }

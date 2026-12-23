@@ -2,7 +2,6 @@ import { Worker } from "node:worker_threads";
 import { readRows, samples, searchRows } from "./library.mjs";
 
 function dispatch(fields) {
-  if (fields.some(s => !s.trim() || Buffer.byteLength(s) > 512)) throw Error("Invalid argument.");
   const [op, a, b] = fields;
   if (op === "search" && fields.length === 2) return searchRows(a);
   if (op === "lines" && fields.length === 3 && /^\d+$/.test(b)) return readRows(a, Number(b), 30);
@@ -30,31 +29,60 @@ function encode(rows) {
   return bytes.subarray(0, pos);
 }
 
-export async function runCode(source, signal) {
-  const calls = [];
+export function chosen(wait, index) {
+  const { image, remaining, priorReads, calls, choices, options } = wait;
+  const input = encode([[0, index, options[index]]]).toString("base64");
+  return { image, input, remaining, priorReads: priorReads + calls.length, choices: choices + 1 };
+}
+
+export async function runCode(source, signal, { saved, commit, canChoose = false } = {}) {
+  const { calls = [], priorReads = 0, choices = 0, remaining = 3000 } = saved ?? {};
   const failure = error => ({ action: "result", failed: true, text: `Wisp error: ${error}`, calls });
-  if (Buffer.byteLength(source) > 4000) return failure("Use at most 4000 bytes of source.");
+  if (!saved && Buffer.byteLength(source) > 4000) return failure("Use at most 4000 bytes of source.");
   signal?.throwIfAborted();
-  const worker = new Worker(new URL("code-worker.mjs", import.meta.url), { workerData: source, env: {}, execArgv: [] });
-  const { promise, resolve } = Promise.withResolvers();
+  const workerData = saved ? { image: saved.image, input: saved.input } : { source };
+  const deadline = performance.now() + remaining;
+  const worker = new Worker(new URL("code-worker.mjs", import.meta.url), { workerData, env: {}, execArgv: [] });
+  const { promise, resolve, reject } = Promise.withResolvers();
   const abort = () => resolve(failure("Stopped."));
-  const timer = setTimeout(() => resolve(failure("Program exceeded 3 seconds.")), 3000);
+  const timeout = () => resolve(failure("Program exceeded 3 seconds."));
+  const timer = setTimeout(timeout, remaining);
   signal?.addEventListener("abort", abort, { once: true });
   worker.once("error", () => resolve(failure("Sandbox stopped. Check recursion and memory use.")));
   worker.once("exit", () => resolve(failure("Sandbox exited without a result.")));
-  worker.on("message", ({ request, value, error }) => {
+  worker.on("message", ({ request, value, error, image, locals }) => {
+    if (signal?.aborted) return abort();
+    const left = deadline - performance.now();
+    if (left <= 0) return timeout();
     if (!request) {
       resolve(error !== undefined ? failure(error) : { action: "result", text: value, calls });
       return;
     }
-    if (calls.length >= 32) return resolve(failure("Limit of 32 reads per program."));
+    if (request.some(s => !s.trim() || Buffer.byteLength(s) > 512)) return resolve(failure("Invalid argument."));
+    const checkpoint = { image, remaining: left, calls, priorReads, choices };
+    if (request[0] === "choose") {
+      const [, question, ...options] = request;
+      if (!canChoose || choices >= 4) return resolve(failure("No more human choices available."));
+      if (options.length < 2 || options.length > 3 || new Set(options).size !== options.length ||
+          options.some(s => Buffer.byteLength(s) > 64)) return resolve(failure("Give 2 or 3 distinct short choices."));
+      return resolve({ ...checkpoint, question, options, locals });
+    }
+    if (priorReads + calls.length >= 32) return resolve(failure("Limit of 32 reads per program."));
+    let bytes;
     try {
       const rows = dispatch(request);
-      const bytes = encode(rows);
+      bytes = encode(rows);
       calls.push({ request, rows: rows.length, bytes: bytes.length });
+    } catch (err) {
+      return resolve(failure(err.message));
+    }
+    // Publish the continuation and the exact reply together, before delivery.
+    // Storage failure must pause the desk, not turn into a guest result.
+    try {
+      commit?.({ ...checkpoint, input: bytes.toString("base64") });
       worker.postMessage(bytes);
     } catch (err) {
-      resolve(failure(err.message));
+      reject(err);
     }
   });
   try {
