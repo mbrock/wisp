@@ -72,7 +72,32 @@ export fn written() usize {
     return prefix;
 }
 
-const Status = enum(u32) { value, condition, question, invalid, overflow, failed };
+const Status = enum(u32) { value, condition, question, invalid, overflow, failed, picture };
+
+// A picture is an optional first argument to :choose. Rasterize it here:
+// no display list, heap pointers or guest-selected sizes cross into the page.
+var pixels: [128][160]u32 = undefined;
+
+export fn frame() [*]const u8 {
+    return std.mem.asBytes(&pixels).ptr;
+}
+
+fn paint(drawing: u32) !void {
+    const rects = try heap.v32view(drawing);
+    if (rects.len > 2048) return error.BadDrawing;
+    for (&pixels) |*row| @memset(row, 0xff000000);
+    for (rects) |rect| {
+        if (Wisp.tagOf(rect) != .v32) return error.BadDrawing;
+        const r = try heap.v32view(rect);
+        if (r.len != 5) return error.BadDrawing;
+        const x, const y, const w, const h, const rgb = r[0..5].*;
+        if (x >= 160 or y >= 128 or w == 0 or h == 0 or
+            w > 160 - x or h > 128 - y or rgb > 0xffffff) return error.BadDrawing;
+        // Little-endian Wasm memory, read as RGBA bytes by ImageData.
+        const rgba = @byteSwap((rgb << 8) | 0xff);
+        for (pixels[y..][0..h]) |*row| @memset(row[x..][0..w], rgba);
+    }
+}
 
 fn display(word: u32, status: Status) Status {
     var writer = std.Io.Writer.fixed(output[prefix..]);
@@ -99,11 +124,15 @@ fn playResult(word: u32) !Status {
         used = prefix + text.len;
         return .value;
     }
-    if (reply.len != 2 or Wisp.tagOf(reply[1]) != .fun) return error.BadReply;
-    const fields = try heap.v32view(reply[0]);
+    if (reply.len != 2 or Wisp.tagOf(reply[0]) != .v32 or Wisp.tagOf(reply[1]) != .fun) return error.BadReply;
+    const request = try heap.v32view(reply[0]);
+    const picture = request.len > 0 and Wisp.tagOf(request[0]) == .v32;
+    const fields = if (picture) request[1..] else request;
     if (fields.len < 2 or fields.len > 5) return error.BadQuestion;
+    if (picture) try paint(request[0]);
     var writer = std.Io.Writer.fixed(output[prefix..]);
     for (fields, 0..) |field, i| {
+        if (Wisp.tagOf(field) != .v08) return error.BadQuestion;
         const text = try heap.v08slice(field);
         if (text.len == 0 or text.len > (if (i == 0) @as(usize, 512) else 64) or
             std.mem.indexOfScalar(u8, text, 0) != null) return error.BadQuestion;
@@ -113,7 +142,7 @@ fn playResult(word: u32) !Status {
     used = prefix + writer.end;
     // No evaluation or collection between this return and answer().
     pending = reply[1];
-    return .question;
+    return if (picture) .picture else .question;
 }
 
 fn evaluate(exp: u32, interactive: bool) Status {

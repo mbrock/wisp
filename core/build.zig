@@ -155,7 +155,7 @@ pub fn build(b: *std.Build) void {
     sandbox.max_memory = 128 * 1024 * 1024;
     sandbox.export_memory = true;
     sandbox.root_module.export_symbol_names = &.{
-        "allocate", "restore", "has_entry", "source", "result", "length", "written", "run_form", "play", "answer",
+        "allocate", "restore", "has_entry", "source", "result", "length", "written", "run_form", "play", "answer", "frame",
     };
     sandbox.root_module.addOptions("heap_options", heapOptions(b, .soa, &.{}));
     b.installArtifact(sandbox);

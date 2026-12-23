@@ -61,6 +61,7 @@
         <video hidden muted playsinline id="video"></video>
         <img hidden id="still" alt="Selected cassette">
         <img hidden id="proof" alt="Silver Valley proof">
+        <canvas hidden id="screen" width="160" height="128" tabindex="0" aria-label="Tape display" aria-describedby="output"></canvas>
       </div>
       <section>
         <div class="eyebrow" id="label">Demo cassette</div>
@@ -69,7 +70,10 @@
         <div id="home">
           <button class="primary" id="play"><svg viewBox="0 0 20 20"><path fill="currentColor" stroke="none" d="M4 2v16l14-8Z"/></svg>Play cassette</button>
           <a href="night-orchard.mp4" class="link" download><svg><use href="#down"/></svg>Save movie</a>
-          <button id="signal" class="link">Try Last Signal, an interactive PNG →</button>
+          <div id="examples">
+            <button id="starwake" class="link">Starwake · Pixel game →</button>
+            <button id="signal" class="link">Last Signal · Interactive story →</button>
+          </div>
         </div>
         <div hidden id="reading">
           <progress aria-label="Recovery progress" max="1" value="0"></progress>
@@ -81,6 +85,7 @@
           <div id="launch" hidden>
             <button id="start" class="primary">Play in sandbox</button>
             <button id="inspect" class="link">Console only</button>
+            <a id="png" class="link" hidden download>Save PNG</a>
           </div>
           <div id="sandbox" hidden>
             <div id="guest" hidden>
@@ -123,7 +128,7 @@
     <p>A Wisp cassette stores a snapshot of a running program in the pixels. In Night Orchard, each square’s brightness carries one bit. Even the second half alone can restore the print shop.</p>
     <p><b>From Photos</b> · Save the movie, then choose it from your library. Use the original PNG or JPEG for stills. Cropping or resizing can destroy data.</p>
     <p><b>Between screens</b> · Play a cassette and choose Send to camera. On another device, tap Scan with camera and frame the four pink corners. Use the library for ordinary cassette movies.</p>
-    <p><b>Sandbox</b> · Open a Wisp tape up to 32 MiB. Play calls <code>(cassette-main)</code> if present. A tape can show text and ask for choices. It gets only the number you select, never access to the browser, camera, files or network.</p>
+    <p><b>Sandbox</b> · Open a Wisp tape up to 32 MiB. Play calls <code>(cassette-main)</code> if present. A tape can show text, draw pixels and ask for choices. It gets only the number you select, never access to the browser, camera, files or network.</p>
     <p><b>Console only</b> · Skip the program and run one Wisp form at a time. The tape can read what you enter. Don’t enter secrets. Rewind discards all changes. Saving or sending always uses the original.</p>
     <form method="dialog" class="meter"><button>Close</button><a class="link" href="notices.txt">Licenses</a></form>
   </dialog>

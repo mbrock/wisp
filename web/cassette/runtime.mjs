@@ -1,5 +1,5 @@
 // The only executable is bundled at build time. Even a completely corrupt
-// guest controls at most a status word and a bounded slice of private memory.
+// guest can only return a status, bounded text and a fixed-size image.
 import binary from "../../core/zig-out/bin/sandbox.wasm";
 
 const module = new WebAssembly.Module(binary);
@@ -31,18 +31,23 @@ function turn({ kind, tape, form, index }) {
     status = vm.run_form(bytes.length);
   } else throw Error();
 
-  if (status === 3) return { issue: kind === "eval" ? "Enter one complete Wisp form." : "Invalid choice request." };
+  if (status === 3) return { issue: kind === "eval" ? "Enter one complete Wisp form." : "Invalid choice or drawing request." };
   if (status === 4) return { issue: "Result exceeds 8 KiB. Try a smaller expression." };
   const length = vm.length() >>> 0, prefix = vm.written() >>> 0;
   if (length > 8192 || prefix > length) throw Error();
   const bytes = new Uint8Array(vm.memory.buffer, vm.result(), length);
   const stdout = new TextDecoder().decode(bytes.subarray(0, prefix));
   const text = new TextDecoder().decode(bytes.subarray(prefix));
-  if (status === 2 && kind !== "eval") {
+  if ((status === 2 || status === 6) && kind !== "eval") {
     const [question, ...choices] = text.split("\0");
     if (!question.trim() || question.length > 512 || !choices.length || choices.length > 4 ||
         choices.some(s => !s.trim() || s.length > 64)) throw Error();
     waiting = choices.length;
+    if (status === 6) {
+      // Copy only the screen, never a view backed by the entire guest heap.
+      const pixels = new Uint8ClampedArray(vm.memory.buffer, vm.frame(), 160 * 128 * 4).slice();
+      return { stdout, question, choices, pixels };
+    }
     return { stdout, question, choices };
   }
   if (status !== 0 && status !== 1) throw Error();

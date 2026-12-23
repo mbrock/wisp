@@ -5,6 +5,9 @@ import { session } from "./session.mjs";
 
 const $ = id => document.getElementById(id);
 const video = $("video"), still = $("still"), progress = document.querySelector("progress");
+const screen = $("screen");
+const arrows = { ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓" };
+const examples = { signal: "Last Signal", starwake: "Starwake" };
 const intro = $("description").textContent;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 let current, timer, demo;
@@ -122,8 +125,8 @@ async function read(job, file) {
   }
   if (kind === "photo") {
     if (!file) {
-      const response = await fetch("signal.png");
-      if (!response.ok) throw Error("Could not load Last Signal.");
+      const response = await fetch(job.example + ".png");
+      if (!response.ok) throw Error(`Could not load ${job.title}.`);
       file = await response.blob();
       if (current !== job) return;
     }
@@ -199,19 +202,20 @@ async function read(job, file) {
 
 function rewind(message = "") {
   discardSession();
+  stage(current.media);
   $("launch").hidden = false;
   $("error").textContent = message;
   show("loaded", "Sandbox ready", current.title,
-    "Play allows text and multiple-choice questions. No network, files or browser access. Console only skips the program.");
+    "Play allows text, pixel graphics and multiple-choice questions. No network, files or browser access. Console only skips the program.");
 }
 
 async function turn(command) {
   const job = current, vm = job.vm;
-  $("console").hidden = $("again").hidden = $("guest").hidden = true;
-  $("choices").replaceChildren();
+  $("console").hidden = $("again").hidden = true;
+  for (const button of $("choices").children) button.disabled = true;
   $("issue").textContent = "";
   $("rewind").textContent = "Stop";
-  $("description").textContent = "Running in a private copy…";
+  if (command.kind !== "answer") $("description").textContent = "Running in a private copy…";
   try {
     let reply = await vm.run(command);
     if (job !== current || vm !== job.vm) return;
@@ -221,12 +225,16 @@ async function turn(command) {
     }
     $("rewind").textContent = "Rewind";
     $("issue").textContent = reply.issue || "";
-    $("description").textContent = reply.choices ? "The tape receives only your choice number." :
+    stage(reply.pixels ? "screen" : job.media);
+    const directional = reply.pixels && reply.choices.some(label => Object.values(arrows).includes(label[0]));
+    $("description").textContent = directional ? "Use the buttons or arrow keys. The tape receives only your choice number." :
+      reply.choices ? "The tape receives only your choice number." :
       command.kind === "open" && !reply.entry && reply.text == null ? "No cassette-main function. Run a form in the restored heap." :
       "Changes stay in this copy until you rewind or eject.";
     $("guest").hidden = reply.text == null && !reply.choices;
-    $("role").textContent = reply.choices ? "Tape asks" : reply.condition ? "Wisp condition" : "Tape output";
+    $("role").textContent = reply.pixels ? "Tape controls" : reply.choices ? "Tape asks" : reply.condition ? "Wisp condition" : "Tape output";
     $("output").textContent = (reply.stdout ? reply.stdout.trimEnd() + "\n" : "") + (reply.question ?? reply.text ?? "");
+    $("choices").replaceChildren();
     reply.choices?.forEach((label, i) => {
       const button = document.createElement("button");
       button.textContent = label;
@@ -236,10 +244,24 @@ async function turn(command) {
     });
     $("console").hidden = !!reply.choices;
     $("again").hidden = !reply.entry;
+    if (reply.pixels) {
+      screen.getContext("2d").putImageData(new ImageData(reply.pixels, screen.width, screen.height), 0, 0);
+      screen.focus({ preventScroll: true });
+      screen.scrollIntoView({ block: "nearest" });
+    }
   } catch (error) {
     if (current === job && job.vm === vm) rewind(error.message);
   }
 }
+
+// Only focused graphical turns get shortcuts. The guest never sees a key event.
+screen.onkeydown = $("choices").onkeydown = event => {
+  if (screen.hidden || event.altKey || event.metaKey || event.ctrlKey) return;
+  const button = Array.from($("choices").children).find(b => b.textContent[0] === arrows[event.key]);
+  if (!button) return;
+  event.preventDefault();
+  if (!event.repeat) button.click();
+};
 
 function launch(play) {
   video.pause();
@@ -254,6 +276,9 @@ function launch(play) {
 async function loaded(job, data) {
   const { digest, tape, packed, canSend } = data;
   job.tape = tape;
+  job.media = document.querySelector("#stage > :not([hidden])").id;
+  $("png").hidden = !job.example;
+  if (job.example) $("png").href = job.example + ".png";
   $("save").href = URL.createObjectURL(new Blob([tape], { type: "application/octet-stream" }));
   $("save").download = `wisp-${digest.slice(0, 8)}.tape`;
   $("digest").textContent = `SHA-256: ${digest}`;
@@ -306,10 +331,10 @@ async function loaded(job, data) {
   }
 }
 
-async function start(kind, file) {
+async function start(kind, file, example) {
   reset();
-  const title = file?.name || (kind === "photo" ? "Last Signal" : "Wisp snapshot");
-  const job = current = { kind, title, worker: new Worker("reader.js", { type: "module" }) };
+  const title = file?.name || examples[example] || "Wisp snapshot";
+  const job = current = { kind, title, example, worker: new Worker("reader.js", { type: "module" }) };
   progress.value = 0;
   $("counter").textContent = kind === "scan" ? "Looking for corners…" : kind === "tape" ? "Reading tape…" : "Reading pixels…";
   show("reading", kind === "scan" ? "Camera" : "Reading cassette", kind === "scan" ? "Scan a screen" : kind === "movie" && !file ? "Night Orchard" : title,
@@ -336,7 +361,7 @@ $("send").onclick = async () => {
   try {
     const { pages } = await request(job.worker, "send");
     if (current !== job) return;
-    const ctx = document.querySelector("canvas").getContext("2d");
+    const ctx = document.querySelector("#broadcast canvas").getContext("2d");
     let i = 0;
     function next() {
       display(ctx, pages[i]);
@@ -357,7 +382,10 @@ $("broadcast").onclose = () => clearInterval(timer);
 $("help").onclick = () => $("guide").showModal();
 $("cancel").onclick = $("eject").onclick = () => reset();
 $("play").onclick = () => start("movie");
-$("signal").onclick = () => start("photo");
+for (const example of Object.keys(examples)) {
+  $(example).onclick = () => start("photo", null, example);
+  if (location.hash === "#" + example) $(example).click();
+}
 $("start").onclick = () => launch(true);
 $("inspect").onclick = () => launch(false);
 $("again").onclick = () => turn({ kind: "play" });
@@ -383,4 +411,3 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden && current?.kind === "scan" && !$("reading").hidden) reset();
 });
 window.addEventListener("pagehide", () => reset());
-if (location.hash === "#signal") start("photo");

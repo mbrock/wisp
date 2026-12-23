@@ -58,6 +58,37 @@ test("only Play grants choices, and each answer resumes one suspended call", asy
   await assert.rejects(vm.run({ kind: "answer", index: 1 }), /stopped/);
 });
 
+test("Play grants one fresh 160×128 picture per graphical choice, never a heap view", async t => {
+  const vm = await open(t, boot);
+  const picture = '(vector (vector (vector 0 0 160 128 16777215) (vector 158 127 2 1 1193046)) "Paint?" "Next")';
+  assert.equal((await vm.eval(picture)).pixels, undefined);
+  await vm.eval(`(defun cassette-main ()
+    (send! :choose ${picture})
+    (send! :choose (vector (vector) "Clear?" "Next"))
+    (send! :choose (vector "Done?" "Yes")))`);
+  const { pixels, choices } = await vm.run({ kind: "play" });
+  assert.deepEqual(choices, ["Next"]);
+  assert.equal(pixels.buffer.byteLength, 160 * 128 * 4);
+  assert.deepEqual([...pixels.slice(-12)], [255,255,255,255, 18,52,86,255, 18,52,86,255]);
+  const next = () => vm.run({ kind: "answer", index: 1 });
+  assert.deepEqual([...(await next()).pixels.slice(-4)], [0,0,0,255]);
+  assert.equal((await next()).pixels, undefined);
+  assert.equal((await next()).text, "1");
+});
+
+test("reject malformed, oversized and out-of-bounds drawings before parking", async t => {
+  const vm = await open(t, boot);
+  await vm.eval(`(defun rects (n acc)
+    (if (eq? n 0) (apply #'vector acc) (rects (- n 1) (cons (vector 0 0 1 1 0) acc))))`);
+  for (const drawing of ["(rects 2049 nil)", "(vector nil)", "(vector (vector 1 1))",
+    ...["159 0 2 1 0", "0 128 1 1 0", "0 0 0 1 0", "0 0 1 1 16777216", "0 0 1 1 nil"]
+      .map(rect => `(vector (vector ${rect}))`)]) {
+    await vm.eval(`(defun cassette-main () (send! :choose (vector ${drawing} "?" "OK")))`);
+    assert.match((await vm.run({ kind: "play" })).issue, /Invalid choice/, drawing);
+  }
+  assert.equal((await vm.eval("(+ 20 22)")).text, "42");
+});
+
 test("bound input, cyclic output and the number of buttons", async t => {
   const vm = await open(t, boot);
   assert.match((await vm.eval("λ".repeat(2049))).issue, /4 KiB/);

@@ -66,11 +66,45 @@ test("recover Night Orchard from only repair frames, fork the native room, relay
   assert.deepEqual(copy.tape, result.tape);
 });
 
-test("play the unpinned PNG and its raw tape, rejecting damaged file layouts", async t => {
-  const data = execFileSync("ffmpeg", ["-v", "error", "-i", new URL("cassette/signal.png", pages).pathname,
+function photo(name) {
+  const data = execFileSync("ffmpeg", ["-v", "error", "-i", new URL(`cassette/${name}.png`, pages).pathname,
     "-pix_fmt", "rgba", "-f", "rawvideo", "-"], { maxBuffer: 960 * 960 * 4 });
+  return { data, width: 960, height: 960 };
+}
+
+test("sail, sink, restart and light the beacon from the pixels of Starwake", async t => {
+  const read = await reader("starwake");
+  const { tape, canSend } = await read("photo", photo("starwake"));
+  assert.ok(canSend);
+  const vm = await open(t, tape);
+  const first = await vm.run({ kind: "play" });
+  assert.deepEqual(first.choices, ["← Left", "↑ Ahead", "→ Right"]);
+  const move = index => vm.run({ kind: "answer", index });
+  let turn;
+  for (let i = 0; i < 6; i++) turn = await move(2);
+  assert.match(turn.question, /Shipwreck/);
+  assert.deepEqual((await move(1)).pixels, first.pixels);
+  for (const step of "111333311123") turn = await move(Number(step));
+  assert.match(turn.question, /lit the beacon/);
+  assert.notDeepEqual(turn.pixels, first.pixels);
+  assert.equal((await move(2)).text, "9 stars · 2 lives");
+
+  // The same screen used to reappear with every prior picture still in
+  // the continuation. Intercept :choose in Lisp and inspect both waits.
+  const replay = await vm.eval(`(do
+    (defun depth (k) (if (top? k) 0 (+ 1 (depth (ktx-hop k)))))
+    (defun catch-choice (q k) k)
+    (defun resume-at (k n) (call-with-prompt :choose (fn () (call k n)) #'catch-choice))
+    (defun drift (k n)
+      (if (eq? n 0) (resume-at k 1) (drift (resume-at k 2) (- n 1))))
+    (let ((k (call-with-prompt :choose #'cassette-main #'catch-choice)))
+      (eq? (depth k) (depth (drift k 6)))))`);
+  assert.equal(replay.text, "T");
+});
+
+test("play the unpinned PNG and its raw tape, rejecting damaged file layouts", async t => {
   const read = await reader("signal");
-  const { tape, digest } = await read("photo", { data, width: 960, height: 960 });
+  const { tape, digest } = await read("photo", photo("signal"));
   const raw = await read("tape", new Blob([tape]));
   assert.equal(raw.digest, digest);
   assert.notEqual(raw.digest, silverValley);

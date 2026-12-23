@@ -81,6 +81,42 @@ core/zig-out/bin/wisp drive - signal.tape < web/cassette/signal.wisp
 python benchmarks/tapes/cassette.py pack signal.tape signal.png --title 'Last Signal'
 ```
 
+### Draw a turn
+
+Open [Starwake](https://mbrock.github.io/wisp/cassette/#starwake), choose
+**Play in sandbox** and steer with the buttons or arrow keys. Each move
+brings the nearest row under the boat. Collect six stars in twelve moves
+and reach port with at least one life. **Save PNG** gives you the whole
+game to load from Photos. Keep the original pixels intact.
+
+The [Wisp program](../../web/cassette/starwake.wisp) builds the sunset and
+compiles the sprites before the snapshot. On each turn it draws a new
+picture and waits inside `send!` for the next move. To change the course,
+edit `*chart*` (`*` for stars, `x` for mines, first row nearest) and repack:
+
+```sh
+core/zig-out/bin/wisp drive - starwake.tape < web/cassette/starwake.wisp
+python benchmarks/tapes/cassette.py pack starwake.tape starwake.png --title Starwake
+```
+
+Any tape can put a drawing before the question in `:choose`. This one
+paints a red square on black and waits for a button press:
+
+```lisp
+(defun cassette-main ()
+  (let ((drawing (vector (vector 72 56 16 16 16711680))))
+    (send! :choose (vector drawing "See the square?" "Yes" "No"))))
+```
+
+Each frame starts black. Supply up to 2,048 rectangles in paint order,
+each a vector of `x y width height rgb` integers. Coordinates start at
+the top left. Rectangles must have positive area and fit inside 160×128.
+Pack color as red × 65536 + green × 256 + blue, with 8 bits per channel.
+While the display or its buttons have focus, an arrow key selects the
+first label beginning with the matching arrow (`←`, `↑`, `→`, `↓`). The
+tape receives the same choice index as a tap. A plain question or return
+restores the original cover.
+
 ### The sandbox boundary
 
 * The media reader checks dimensions, lengths and any embedded checksum.
@@ -91,11 +127,13 @@ python benchmarks/tapes/cassette.py pack signal.tape signal.png --title 'Last Si
   are unavailable. `write` goes to the turn's text buffer. Fresh symbols use
   deterministic local keys, unsuitable as secrets or globally unique IDs.
 * The worker checks lengths and response kinds outside Wasm. Console results
-  cannot request buttons. The page renders guest strings as text. There is no
+  cannot request buttons or pictures. The page renders guest strings as text
+  and gets only a copy of the pixels the VM painted. There is no
   grant for the camera, browser objects, network, storage, clock or randomness.
-* Limits: 128 MiB linear memory per VM, 4 KiB source, 8 KiB combined output
-  per turn. The page terminates a worker after three seconds per operation,
-  including restore and printing. Waiting for a person costs no running turn.
+* Limits: 128 MiB linear memory per VM, 4 KiB source, 8 KiB combined text
+  and at most one 80 KiB RGBA frame per turn. The page terminates a worker
+  after three seconds per operation, including restore and printing.
+  Waiting for a person costs no running turn.
   Browser timers may be delayed in background tabs. Stop or eject discards the
   worker. These limits do not cap browser media decoding or total tab memory.
 

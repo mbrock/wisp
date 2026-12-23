@@ -32,7 +32,8 @@ h1 { font-size:clamp(38px,4.3vw,54px); line-height:1.06; letter-spacing:-.067em;
 p { color:#5b5c56; letter-spacing:-.3px }
 #description { max-width:39ch; font-size:17px; line-height:1.55; margin-bottom:26px }
 #home { gap:12px 26px; flex-wrap:wrap }
-#signal { flex-basis:100%; justify-content:flex-start; font-weight:530 }
+#examples { display:grid; justify-items:start; flex-basis:100% }
+#examples button { font-weight:530 }
 #launch, #choices, #console div { display:flex; align-items:center; gap:12px }
 #launch { flex-wrap:wrap; gap:8px 22px }
 #guest { background:#252622; color:#fff8e7; border-radius:10px; padding:20px; overflow-wrap:anywhere }
@@ -75,6 +76,9 @@ dialog p { font-size:15px; margin:16px 0 }
 #stop { min-height:40px }
 #stop:hover { background:#333 }
 canvas { display:block; width:100%; image-rendering:pixelated; margin-bottom:10px }
+#screen { margin:0; border-radius:7px; box-shadow:0 4px 12px #2c200d26 }
+.deck:has(#screen:not([hidden])) #choices button { flex:1 auto; padding-inline:10px; touch-action:manipulation }
+#choices button:active { background:#fff8e7; color:#252622 }
 @media(max-width:900px) {
   .deck { gap:5%; padding-inline:0; grid-template-columns:1fr 1fr }
   .sources { flex-wrap:wrap }
@@ -101,7 +105,13 @@ canvas { display:block; width:100%; image-rendering:pixelated; margin-bottom:10p
   .sources p { font-size:14px }
   .sources button { flex:1 auto; font-size:14px; padding:0 9px; gap:6px }
   #open { order:1; flex-basis:100% }
-  .deck:has(#sandbox:not([hidden])) #stage { display:none }
+  .deck:has(#sandbox:not([hidden])) #stage:has(#screen[hidden]) { display:none }
+  #screen { max-width:45svh }
+  .deck:has(#screen:not([hidden])) { padding-block:18px; gap:16px }
+  .deck:has(#screen:not([hidden])) h1 { font-size:28px; margin-block:4px }
+  .deck:has(#screen:not([hidden])) #description { font-size:14px; margin-bottom:12px }
+  .deck:has(#screen:not([hidden])) #guest { padding:14px }
+  .deck:has(#screen:not([hidden])) #choices { gap:6px; margin-top:12px }
   h2 { font-size:19px }
   #home { gap:20px }
   #inks button { font-size:13px; padding:0 8px }
