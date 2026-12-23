@@ -538,7 +538,9 @@ pub fn Reader(comptime ReaderType: type) type {
         }
 
         fn skipLine(self: *@This()) !void {
-            while ((try self.skip()) != '\n') {}
+            while (try self.utf8.read()) |c| {
+                if (c == '\n') break;
+            }
         }
 
         fn skipSpace(self: *@This()) !void {
@@ -738,6 +740,14 @@ test "read nil" {
     var heap = try Heap.init(std.testing.allocator, std.testing.io, .e0);
     defer heap.deinit();
     try std.testing.expectEqual(Wisp.nil, try read(&heap, "nil"));
+}
+
+test "comments end at newline or EOF" {
+    var heap = try Heap.init(std.testing.allocator, std.testing.io, .e0);
+    defer heap.deinit();
+    var forms = try readMany(&heap, "nil ; ignore\nnil ; no final newline");
+    defer forms.deinit(heap.orb);
+    try std.testing.expectEqualSlices(u32, &.{ Wisp.nil, Wisp.nil }, forms.items);
 }
 
 test "read key" {
