@@ -104,10 +104,10 @@ def paint(w, h):
     )
 
 
-def image(y, w, h, chroma):
+def image(y, w, h, chroma, palette=paint):
     rgb = y[:, :, None] + np.minimum(np.minimum(y, 255 - y).clip(0), chroma)[
         :, :, None
-    ] * paint(w, h)
+    ] * palette(w, h)
     return Image.fromarray(
         np.clip(
             rgb.reshape(h, w, 8, 8, 3)

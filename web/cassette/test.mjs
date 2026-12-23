@@ -66,16 +66,18 @@ test("recover Night Orchard from only repair frames, fork the native room, relay
   assert.deepEqual(copy.tape, result.tape);
 });
 
-function photo(name) {
-  const data = execFileSync("ffmpeg", ["-v", "error", "-i", new URL(`cassette/${name}.png`, pages).pathname,
-    "-pix_fmt", "rgba", "-f", "rawvideo", "-"], { maxBuffer: 960 * 960 * 4 });
-  return { data, width: 960, height: 960 };
+function photo(path, side = 960) {
+  const data = execFileSync("ffmpeg", ["-v", "error", "-i", new URL(path, pages).pathname,
+    "-pix_fmt", "rgba", "-f", "rawvideo", "-"], { maxBuffer: side * side * 4 });
+  return { data, width: side, height: side };
 }
 
 test("sail, sink, restart and light the beacon from the pixels of Starwake", async t => {
   const read = await reader("starwake");
-  const { tape, canSend } = await read("photo", photo("starwake"));
+  const { tape, canSend } = await read("photo", photo("cassette/starwake.png"));
   assert.ok(canSend);
+  const q1 = await read("photo", photo("../../benchmarks/tapes/starwake-q1.jpg", 768));
+  assert.deepEqual(q1.tape, tape);
   const vm = await open(t, tape);
   const first = await vm.run({ kind: "play" });
   assert.deepEqual(first.choices, ["← Left", "↑ Ahead", "→ Right"]);
@@ -104,7 +106,7 @@ test("sail, sink, restart and light the beacon from the pixels of Starwake", asy
 
 test("play the unpinned PNG and its raw tape, rejecting damaged file layouts", async t => {
   const read = await reader("signal");
-  const { tape, digest } = await read("photo", photo("signal"));
+  const { tape, digest } = await read("photo", photo("cassette/signal.png"));
   const raw = await read("tape", new Blob([tape]));
   assert.equal(raw.digest, digest);
   assert.notEqual(raw.digest, silverValley);

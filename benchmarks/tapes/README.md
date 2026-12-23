@@ -172,12 +172,60 @@ refuses existing outputs. Keep the original extension when saving copies.
 |---|---:|---:|---|
 | PNG, 960² | 399,360 | 971,213 | Original pixels only |
 | JPEG, 1920² | 119,161 | 1,577,320 | Re-save at quality 25; failed at 20 |
+| Q1 JPEG, 640² to 4096² | Up to 1,173,746 | 45,321 at 640² | Ten successive quality-1 re-saves |
 | H.264, 960², 24 fps | 232,320 in 30 s | 658,238 in 3.5 s | 360², 15 fps at CRF 34; failed at 39 |
 | Compact PNG, up to 4096² | 50,331,648 | Varies with packet | Original pixels only |
 
-The default label shows packed bytes and the first eight hex digits of the raw
+The default movie and city labels show packed bytes and the first eight hex digits of the raw
 tape's SHA-256. The 45-byte `WTC1` header contains a mode, both lengths
 and the full digest. Validate the recovered bytes before loading them.
+
+## A game in a quality-1 JPEG
+
+Save [Starwake](starwake-q1.jpg) at its original size, open **Photo library**
+in the [player](https://mbrock.github.io/wisp/cassette/) and choose **Play in
+sandbox**. The player reads the same tape from the JPEG pixels as from the
+original PNG. Use `--q1` to write this format. Both readers detect it by size.
+
+```sh
+python $B/cassette.py pack $D/tapes/edition.tape $D/valley-q1.jpg --q1 --title 'Silver Valley'
+python $B/cassette.py unpack $D/valley-q1.jpg $D/valley-q1.tape
+cmp $D/tapes/edition.tape $D/valley-q1.tape
+OPENBLAS_NUM_THREADS=1 python $B/q1_limit.py
+```
+
+At Pillow quality 1 both quantization tables were all 255. Even high
+frequencies have the same price as low ones. In each 8 × 8 brightness
+block we split the 64 frequencies into four groups of 16. Each group
+has three strong waves. Their positions encode 9 bits (512 of 560 triples)
+and their signs another 3. That's 48 bits per block before Reed–Solomon.
+The sunset uses color, leaving brightness for the tape. The label occupies
+the top eighth, capped at 256 pixels. Sides advance by 128, skipping 1920
+so the original city JPEGs still work.
+
+| Contents | Tape bytes | Packed bytes | Side | JPEG bytes |
+|---|---:|---:|---:|---:|
+| Silver Valley | 104,527 | 25,021 | 640 | 45,321 |
+| Starwake | 118,911 | 27,593 | 768 | 64,765 |
+| 32,768 sleeping engines | 20,423,190 | 53,617 | 1024 | 114,795 |
+| 1,000,000 sleeping engines (`--population`) | 620,107,030 | 90,481 | 1280 | 179,081 |
+| 2,048 landscapes | 7,701,014 | 864,345 | 3584 | 1,464,614 |
+| Town with 1 MiB of pseudorandom data in Base64 | 1,502,681 | 1,096,261 | 3968 | 1,805,827 |
+
+Every packet above survived ten successive quality-1 saves with Pillow.
+Native Wisp woke all million engines from the tenth copy. That heap is
+highly repetitive and exceeds the browser's 32 MiB limit. To isolate the
+channel, `q1_limit.py` skips compression and fills the entire field with
+pseudorandom bytes. It recovered 1,173,746 bytes from a 1,927,366-byte
+4096² JPEG and its tenth copy. The worst repair block in that copy had
+15 wrong bytes out of 255; the code can correct 26.
+
+The same script tries an unlabeled grayscale variant with 64 bits per
+block and less redundancy. It recovered 2,014,880 bytes once, then **all
+8,224 repair blocks** exceeded their budget after one re-save. This variant
+stays in the benchmark. Even the labeled format depends on the encoder
+and pixel grid: direct copies of Starwake at quality 75 and 90 worked,
+but quality 10 failed, as did resizing from 768 to 767 and back.
 
 ## Night Orchard
 
@@ -306,14 +354,14 @@ groups so a trim takes one page from each. Silver Valley survived losing
 the first 0.75 s at 480², 15 fps, CRF 30. Losing 1 s cost two pages in the
 same group and the reader rejected it.
 
-The JPEG uses 48 bits per 8 × 8 block in low-frequency brightness
+The default city JPEG uses 48 bits per 8 × 8 block in low-frequency brightness
 coefficients. The colors carry the reflection. Both JPEG and MP4 spread
 neighboring bytes across Reed–Solomon blocks, each with 203 data and 52
 repair bytes. A block can correct 26 bad bytes. The unlabeled 1920 × 1600
 field sweep also tests 24 bits per block and two to 32 brightness levels
 per pixel. Capacity ranged from 114,492 bytes at quality 10 to 1,528,387
 at quality 98. Those settings describe individual successful copies, not
-guaranteed thresholds. The CLI reads only its labeled JPEG format.
+guaranteed thresholds. The CLI reads only its two labeled JPEG formats.
 
 ```sh
 python -m unittest discover -s $B

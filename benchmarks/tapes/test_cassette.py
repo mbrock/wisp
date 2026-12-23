@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import fountain
+import static1
 from cassette import read_image, save_image
 from cover import label
 from movie import CHUNK, MAX_PAGES, collect, pages, read_video, write_video
@@ -81,6 +82,20 @@ class CassetteTest(unittest.TestCase):
             fountain.collect([encoded[0], next(fountain.pages(b"other"))])
         with self.assertRaisesRegex(ValueError, "capacity"):
             list(fountain.pages(bytes(fountain.SYMBOL * fountain.MAX_SYMBOLS + 1)))
+
+    def test_quality_one(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "q1.jpg"
+            static1.save(path, "Test", self.packet)
+            self.assertEqual(unpack(read_image(path), len(self.tape)), self.tape)
+            with Image.open(path) as im:
+                self.assertEqual(im.size, (640, 640))
+                self.assertEqual(im.quantization[0], [255] * 64)
+                copy = jpeg(im, 1)
+            path.write_bytes(copy)
+            self.assertEqual(unpack(read_image(path), len(self.tape)), self.tape)
+            with self.assertRaisesRegex(ValueError, "capacity"):
+                static1.save(path, "Too big", bytes(1_173_747))
 
     def test_media(self):
         with TemporaryDirectory() as tmp:

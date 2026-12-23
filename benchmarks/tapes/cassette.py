@@ -11,6 +11,7 @@ from pathlib import Path
 import brotli
 import fountain
 import numpy as np
+import static1
 from cover import HORIZON, SIDE, label, scene, water
 from movie import read_video, write_video
 from orchard import orchard
@@ -60,6 +61,8 @@ def read_image(path):
                 raise ValueError("wrong PNG dimensions")
             sea = np.asarray(rgb)[HORIZON:]
             return ((sea[:, :, 0] << 4) | (sea[:, :, 2] & 15)).tobytes()
+        if im.width in static1.SIDES:
+            return static1.read(im)
         if im.size != (SIDE * 2, SIDE * 2):
             raise ValueError("expected a full-size JPEG")
         sea = im.crop((0, 2 * HORIZON, im.width, im.height))
@@ -92,6 +95,9 @@ def main():
     encode.add_argument(
         "--compact", action="store_true", help="unlabeled, dense RGB PNG"
     )
+    encode.add_argument(
+        "--q1", action="store_true", help="sparse frequency JPEG at quality 1"
+    )
     args = cli.parse_args()
     limit = args.max_mib << 20
     media = args.target if args.command == "pack" else args.source
@@ -106,12 +112,16 @@ def main():
         if args.command == "pack":
             if args.compact and (ext != ".png" or args.title):
                 cli.error("--compact requires PNG without a title")
+            if args.q1 and ext not in (".jpg", ".jpeg"):
+                cli.error("--q1 requires JPEG")
             if args.source.stat().st_size > limit:
                 cli.error("input exceeds tape limit")
             tape = args.source.read_bytes()
             packet = pack(tape, args.population)
             title = args.title or args.source.stem
-            if args.silhouette:
+            if args.q1:
+                static1.save(media, title, packet)
+            elif args.silhouette:
                 fountain.write_video(media, packet, orchard(title))
             elif ext == ".mp4":
                 write_video(media, label(title, packet), packet)

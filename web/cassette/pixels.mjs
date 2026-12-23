@@ -4,6 +4,67 @@ function luma(p, i) {
   return 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
 }
 
+const cos = (n, x) => n ? 0.5 * Math.cos((x + 0.5) * Math.PI * n / 8) : Math.SQRT1_2 / 2;
+
+// static1.py enumerates the triples in lexicographic order. The three
+// strongest frequencies carry the position (9 bits) and their signs (3).
+const triples = new Uint16Array(4096);
+let rank = 0;
+for (let a = 0; a < 14; a++) {
+  for (let b = a + 1; b < 15; b++) {
+    for (let c = b + 1; c < 16; c++) triples[a * 256 + b * 16 + c] = rank++;
+  }
+}
+
+function triple(freq, start) {
+  let a = -1, b = -1, c = -1;
+  let high = -1, mid = -1, low = -1;
+  for (let i = 0; i < 16; i++) {
+    const v = Math.abs(freq[start + i]);
+    if (v <= low) continue;
+    if (v > high) {
+      c = b; low = mid;
+      b = a; mid = high;
+      a = i; high = v;
+    } else if (v > mid) {
+      c = b; low = mid;
+      b = i; mid = v;
+    } else {
+      c = i; low = v;
+    }
+  }
+  // Pack in frequency order, independent of the surviving amplitudes.
+  if (a > b) [a, b] = [b, a];
+  if (b > c) [b, c] = [c, b];
+  if (a > b) [a, b] = [b, a];
+  const signs = (freq[start + a] > 0 ? 4 : 0) | (freq[start + b] > 0 ? 2 : 0) | (freq[start + c] > 0 ? 1 : 0);
+  return ((triples[a * 256 + b * 16 + c] & 511) << 3) | signs;
+}
+
+const basis = Float32Array.from({ length: 64 }, (_, i) => cos(i >> 3, i % 8));
+
+// Transform rows and transpose, so the second pass transforms columns.
+function transform(input, output) {
+  for (let row = 0; row < 64; row += 8) {
+    for (let k = 0; k < 64; k += 8) {
+      let sum = 0;
+      for (let i = 0; i < 8; i++) sum += input[row + i] * basis[k + i];
+      output[k + (row >> 3)] = sum;
+    }
+  }
+}
+
+function qualityOne(block, temp, raw, offset) {
+  transform(block, temp);
+  transform(temp, block);
+  for (let i = 0; i < 64; i += 32) {
+    const a = triple(block, i), b = triple(block, i + 16);
+    raw[offset++] = a >> 4;
+    raw[offset++] = (a << 4) | (b >> 8);
+    raw[offset++] = b;
+  }
+}
+
 // Selected AC frequencies, JPEG quantizers and bit widths from
 // waves.scheme(26, 48, 1.4), the fixed 'city' profile.
 const city = [
@@ -13,19 +74,25 @@ const city = [
   [26,42,2], [27,56,1], [32,35,2], [33,42,2], [34,71,1], [40,46,2],
   [41,67,1], [48,94,1],
 ].map(([k, q, bits]) => {
-  const cos = (n, x) => n ? 0.5 * Math.cos((x + 0.5) * Math.PI * n / 8) : Math.SQRT1_2 / 2;
   const wave = Float32Array.from({ length: 64 }, (_, i) =>
     cos(k >> 3, i >> 3) * cos(k % 8, i % 8) / (q * 1.4));
   return { wave, bits, top: (1 << bits) - 1 };
 });
 
-function jpeg(p) {
-  const raw = new Uint8Array(240 * 104 * 6), block = new Float32Array(64);
+function jpeg(p, width) {
+  const top = width === 1920 ? 1088 : Math.min(width / 8, 256);
+  const raw = new Uint8Array(width * (width - top) / 64 * 6);
+  const block = new Float32Array(64), temp = new Float32Array(64);
   let offset = 0;
-  for (let y = 1088; y < 1920; y += 8) {
-    for (let x = 0; x < 1920; x += 8) {
+  for (let y = top; y < width; y += 8) {
+    for (let x = 0; x < width; x += 8) {
       for (let i = 0; i < 64; i++) {
-        block[i] = luma(p, 4 * ((y + (i >> 3)) * 1920 + x + i % 8)) - 128;
+        block[i] = luma(p, 4 * ((y + (i >> 3)) * width + x + i % 8)) - 128;
+      }
+      if (width !== 1920) {
+        qualityOne(block, temp, raw, offset);
+        offset += 6;
+        continue;
       }
       let value = 0, pending = 0;
       for (const { wave, bits, top } of city) {
@@ -56,9 +123,9 @@ export function photo({ data: p, width, height }) {
       }
       return sea;
     }
-    if (width === 1920) return jpeg(p);
+    if (width >= 640 && width <= 4096 && width % 128 === 0) return jpeg(p, width);
   }
-  throw Error("Choose an original Wisp PNG or a 1920 × 1920 cassette JPEG.");
+  throw Error("Choose an original Wisp PNG or cassette JPEG.");
 }
 
 // Movies arrive scaled to 960 pixels wide. Sample only the central 2×2
